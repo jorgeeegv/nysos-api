@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { extractToken, GarminPersonalClient, jwtExpiryMs } from './client.js';
+import { extractToken, GarminError, GarminPersonalClient, jwtExpiryMs, parseRetryAfter } from './client.js';
 
 const jwt = (exp: number) => ['e30', Buffer.from(JSON.stringify({ exp })).toString('base64url'), 'sig'].join('.');
 const text = (body: string, status = 200) => new Response(body, { status });
@@ -66,5 +66,22 @@ describe('downloadActivity', () => {
     const bytes = await new GarminPersonalClient('k', fetchMock as unknown as typeof fetch).downloadActivity(42);
     expect(bytes).toEqual(new Uint8Array([80, 75]));
     expect(calls[1]?.headers).toMatchObject({ Accept: '*/*' });
+  });
+});
+
+describe('rate limiting', () => {
+  it('parses Retry-After as seconds or HTTP date', () => {
+    expect(parseRetryAfter('120', 0)).toBe(120_000);
+    expect(parseRetryAfter('Thu, 10 Dec 2026 18:00:00 GMT', Date.parse('2026-12-10T17:00:00Z'))).toBe(3_600_000);
+    expect(parseRetryAfter(null, 0)).toBeUndefined();
+    expect(parseRetryAfter('soon', 0)).toBeUndefined();
+  });
+
+  it('carries Retry-After on a 429', async () => {
+    const responses = [text(jwt(9_999_999_999)), new Response('', { status: 429, headers: { 'retry-after': '90' } })];
+    const fetchMock = vi.fn(async () => responses.shift()!);
+    const err = await new GarminPersonalClient('k', fetchMock as unknown as typeof fetch).get('/x').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(GarminError);
+    expect(err).toMatchObject({ status: 429, retryAfterMs: 90_000 });
   });
 });

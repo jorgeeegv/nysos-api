@@ -13,10 +13,20 @@ const TOKEN_PATH = '/personalapitoken-service/personal-api/personal-api-key/toke
 const SAFETY_MARGIN_MS = 5 * 60 * 1000;
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
 
+/** Retry-After as delay-seconds or HTTP date (RFC 9110). */
+export function parseRetryAfter(value: string | null, now: number): number | undefined {
+  if (!value) return undefined;
+  if (/^\d+$/.test(value.trim())) return Number(value) * 1000;
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? undefined : Math.max(0, at - now);
+}
+
 export class GarminError extends Error {
   constructor(
     message: string,
     readonly status?: number,
+    /** For 429: how long Garmin asks us to wait (Retry-After), when it says so. */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = 'GarminError';
@@ -92,7 +102,7 @@ export class GarminPersonalClient {
         this.token = null;
         continue;
       }
-      if (res.status === 429) throw new GarminError('Rate limited by Garmin', 429);
+      if (res.status === 429) throw new GarminError('Rate limited by Garmin', 429, parseRetryAfter(res.headers.get('retry-after'), this.now()));
       if (!res.ok) throw new GarminError(`GET ${path} failed (${res.status})`, res.status);
       return res;
     }
