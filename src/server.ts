@@ -52,6 +52,7 @@ export async function buildServer(env: Env, db: Db) {
     prefix: '/integrations',
     db,
     sync: { encryptionKey: env.ENCRYPTION_KEY, timeZone: env.TZ, dataDir: env.DATA_DIR },
+    managedByDoppler: Boolean(env.GARMIN_API_KEY),
   });
   await app.register(trainingRoutes, { prefix: '/training', db });
 

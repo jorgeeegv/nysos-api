@@ -51,10 +51,13 @@ Ningún secreto vive en este repo ni en ficheros `.env`. Todos se gestionan en D
 | `RP_ID` / `RP_NAME` | WebAuthn (dominio de la app) |
 | `ALLOW_SIGNUP` | `true` solo hasta crear tu usuario |
 | `DATA_DIR` | Carpeta para ficheros de actividad de Garmin (opcional; en local `./data`) |
+| `GARMIN_API_KEY` | Opcional: clave de la Garmin Personal API gestionada en Doppler (`make garmin-key` en nysos-infra) |
+| `GARMIN_KEY_EXPIRES_ON` | Opcional: caducidad de la clave (`YYYY-MM-DD`), se muestra en la PWA |
+| `GARMIN_USER` | Opcional: login del dueño de la clave; no hace falta si solo hay un usuario |
 | `PORT`, `TZ`, `NODE_ENV` | No secretos, con valor por defecto |
 
-La clave personal de Garmin no va en Doppler: la introduces desde la app y se guarda
-cifrada con AES-256-GCM (`ENCRYPTION_KEY`). En CI solo se usan valores ficticios de test.
+La clave de Garmin se guarda siempre cifrada con AES-256-GCM (`ENCRYPTION_KEY`), venga de Doppler o de la PWA.
+En CI solo se usan valores ficticios de test.
 
 ## Convenciones
 
@@ -71,7 +74,11 @@ cifrada con AES-256-GCM (`ENCRYPTION_KEY`). En CI solo se usan valores ficticios
 ## Garmin
 
 1. Crea tu clave en Garmin Connect web, en Personal API Key (elige caducidad; solo se muestra una vez).
-2. Pégala en la PWA (Entreno, Conectar Garmin). La API la valida pidiendo un token, la cifra y lanza un backfill de 30 días.
+2. Guárdala de una de estas dos formas:
+   - **Doppler** (recomendado): `make garmin-key` en nysos-infra. Al arrancar, la API la asocia a tu usuario
+     (o al de `GARMIN_USER`), la cifra en la BD y lanza un backfill de 30 días. Si la rotas en Doppler, basta con
+     reiniciar la API. Mientras exista `GARMIN_API_KEY`, la PWA no permite cambiarla ni desconectarla (409).
+   - **PWA** (Entreno, Conectar Garmin): la API la valida pidiendo un token, la cifra y lanza el backfill.
 3. Después el worker sincroniza los últimos 3 días cada 30 min. También puedes forzarlo desde la PWA.
 
 Datos: resumen diario (pasos, FC en reposo, estrés, Body Battery, calorías, minutos de intensidad, SpO2, respiración),

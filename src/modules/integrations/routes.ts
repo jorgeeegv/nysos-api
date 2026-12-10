@@ -12,13 +12,15 @@ const Status = z.object({
   keyExpiresAt: z.string().nullable(),
   lastSyncAt: z.string().nullable(),
   lastError: z.string().nullable(),
+  /** The key comes from Doppler (GARMIN_API_KEY): the PWA cannot change or remove it. */
+  managedByDoppler: z.boolean(),
 });
 const SyncResult = z.object({ days: z.number(), activities: z.number(), files: z.number(), error: z.string().optional() });
 const ErrorBody = z.object({ error: z.string() });
 
-type Opts = { db: Db; sync: Omit<SyncDeps, 'db' | 'log'> };
+type Opts = { db: Db; sync: Omit<SyncDeps, 'db' | 'log'>; managedByDoppler?: boolean };
 
-export const integrationRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, sync }) => {
+export const integrationRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, sync, managedByDoppler = false }) => {
   app.addHook('onRequest', app.authenticate);
 
   const find = async (userId: string) =>
@@ -31,6 +33,7 @@ export const integrationRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, 
       keyExpiresAt: row?.keyExpiresAt?.toISOString() ?? null,
       lastSyncAt: row?.lastSyncAt?.toISOString() ?? null,
       lastError: row?.lastError ?? null,
+      managedByDoppler,
     };
   });
 
@@ -41,10 +44,11 @@ export const integrationRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, 
       schema: {
         tags: ['integrations'],
         body: z.object({ apiKey: z.string().min(10).max(4096), keyExpiresOn: z.iso.date().nullable().default(null) }),
-        response: { 202: Status, 400: ErrorBody },
+        response: { 202: Status, 400: ErrorBody, 409: ErrorBody },
       },
     },
     async (req, reply) => {
+      if (managedByDoppler) return reply.code(409).send({ error: 'managed_by_doppler' });
       // Validate the key against Garmin before storing it.
       try {
         await new GarminPersonalClient(req.body.apiKey).getAccessToken();
@@ -64,7 +68,7 @@ export const integrationRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, 
 
       // Initial backfill runs in the background; the PWA polls GET /garmin for lastSyncAt.
       void syncIntegration({ ...sync, db, log: req.log }, row!).catch((err) => req.log.error({ err }, 'initial garmin sync failed'));
-      return reply.code(202).send({ connected: true, keyExpiresAt: row!.keyExpiresAt?.toISOString() ?? null, lastSyncAt: null, lastError: null });
+      return reply.code(202).send({ connected: true, keyExpiresAt: row!.keyExpiresAt?.toISOString() ?? null, lastSyncAt: null, lastError: null, managedByDoppler });
     },
   );
 
@@ -82,8 +86,9 @@ export const integrationRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, 
     },
   );
 
-  app.delete('/garmin', { schema: { tags: ['integrations'] } }, async (req, reply) => {
+  app.delete('/garmin', { schema: { tags: ['integrations'], response: { 204: z.null(), 409: ErrorBody } } }, async (req, reply) => {
+    if (managedByDoppler) return reply.code(409).send({ error: 'managed_by_doppler' });
     await db.delete(integrations).where(and(eq(integrations.userId, req.user.sub), eq(integrations.provider, 'garmin')));
-    return reply.code(204).send();
+    return reply.code(204).send(null);
   });
 };
