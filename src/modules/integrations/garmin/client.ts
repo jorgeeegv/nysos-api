@@ -81,13 +81,13 @@ export class GarminPersonalClient {
     return value;
   }
 
-  private async request(path: string, query: Query = {}): Promise<Response> {
+  private async request(path: string, query: Query = {}, accept = 'application/json'): Promise<Response> {
     const url = new URL(this.baseUrl + path);
     for (const [k, v] of Object.entries(query)) if (v !== undefined) url.searchParams.set(k, String(v));
 
     for (let attempt = 0; attempt < 2; attempt++) {
       const token = await this.getAccessToken();
-      const res = await this.fetchImpl(url, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+      const res = await this.fetchImpl(url, { headers: { Authorization: `Bearer ${token}`, Accept: accept } });
       if (res.status === 401 && attempt === 0) {
         this.token = null;
         continue;
@@ -115,7 +115,8 @@ export class GarminPersonalClient {
 
   /** Original activity file (ZIP containing the .FIT). */
   async downloadActivity(activityId: string | number): Promise<Uint8Array> {
-    const res = await this.request(`/download-service/files/activity/${activityId}`);
+    // Binary endpoint: Garmin answers 406 to Accept: application/json.
+    const res = await this.request(`/download-service/files/activity/${activityId}`, {}, '*/*');
     return new Uint8Array(await res.arrayBuffer());
   }
 }

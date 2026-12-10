@@ -23,6 +23,8 @@ export interface SyncResult {
   days: number;
   activities: number;
   files: number;
+  /** Activity files that could not be downloaded this run (retried on the next sync). */
+  filesFailed?: number;
   error?: string;
 }
 
@@ -74,10 +76,18 @@ export async function syncIntegration(deps: SyncDeps, row: typeof integrations.$
       const dir = join(deps.dataDir, 'garmin', row.userId);
       await mkdir(dir, { recursive: true });
       for (const a of missing) {
-        const path = join(dir, `${a.externalId}.zip`);
-        await writeFile(path, await client.downloadActivity(a.externalId));
-        await db.update(activities).set({ fitPath: path }).where(eq(activities.id, a.id));
-        result.files++;
+        // A file that fails must not abort the sync: health data and activities are already stored.
+        try {
+          const path = join(dir, `${a.externalId}.zip`);
+          await writeFile(path, await client.downloadActivity(a.externalId));
+          await db.update(activities).set({ fitPath: path }).where(eq(activities.id, a.id));
+          result.files++;
+        } catch (err) {
+          if (!(err instanceof GarminError)) throw err;
+          if (err.status === 429) throw err; // rate limited: stop and retry next run
+          result.filesFailed = (result.filesFailed ?? 0) + 1;
+          log.warn({ activity: a.externalId, err: err.message }, 'garmin activity file download failed; will retry next sync');
+        }
         await pause(500);
       }
     }
