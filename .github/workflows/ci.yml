@@ -1,13 +1,13 @@
 name: CI
 
+# main: integración (tests + imagen :main). master: producción (tests + imagen :latest + despliegue al VPS).
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   test:
@@ -49,8 +49,11 @@ jobs:
 
   image:
     needs: test
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v5
       - uses: docker/login-action@v3
@@ -62,5 +65,46 @@ jobs:
         with:
           push: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/nysos-api:latest
+            ghcr.io/${{ github.repository_owner }}/nysos-api:${{ github.ref_name == 'master' && 'latest' || 'main' }}
             ghcr.io/${{ github.repository_owner }}/nysos-api:${{ github.sha }}
+
+  deploy:
+    needs: image
+    # Se omite hasta configurar el VPS (variable DEPLOY_ENABLED=true en GitHub, ver nysos-infra).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency: { group: deploy-production, cancel-in-progress: false }
+    permissions:
+      contents: read
+      id-token: write # OIDC con Doppler: ningún token estático en GitHub
+    steps:
+      # Doppler: OIDC si hay Service Identity (planes Team/Enterprise); si no, service token de solo lectura de la config ci.
+      - uses: dopplerhq/secrets-fetch-action@v1.3.0
+        id: doppler_oidc
+        if: vars.DOPPLER_SERVICE_IDENTITY_ID != ''
+        with:
+          auth-method: oidc
+          doppler-identity-id: ${{ vars.DOPPLER_SERVICE_IDENTITY_ID }}
+          doppler-project: nysos
+          doppler-config: ci
+      - uses: dopplerhq/secrets-fetch-action@v1.3.0
+        id: doppler_token
+        if: vars.DOPPLER_SERVICE_IDENTITY_ID == ''
+        with:
+          doppler-token: ${{ secrets.DOPPLER_TOKEN }}
+      - name: Desplegar en el VPS por SSH
+        env:
+          SSH_KEY: ${{ steps.doppler_oidc.outputs.DEPLOY_SSH_KEY || steps.doppler_token.outputs.DEPLOY_SSH_KEY }}
+          SSH_HOST: ${{ steps.doppler_oidc.outputs.DEPLOY_HOST || steps.doppler_token.outputs.DEPLOY_HOST }}
+          SSH_USER: ${{ steps.doppler_oidc.outputs.DEPLOY_USER || steps.doppler_token.outputs.DEPLOY_USER }}
+          SSH_KNOWN_HOSTS: ${{ steps.doppler_oidc.outputs.DEPLOY_KNOWN_HOSTS || steps.doppler_token.outputs.DEPLOY_KNOWN_HOSTS }}
+          TAG: ${{ github.sha }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" "/opt/nysos/scripts/deploy.sh api=$TAG"
+      - name: Limpiar clave
+        if: always()
+        run: rm -f ~/.ssh/id_deploy
