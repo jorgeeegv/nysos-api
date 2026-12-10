@@ -1,0 +1,47 @@
+import Fastify from 'fastify';
+import cookie from '@fastify/cookie';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
+import { jsonSchemaTransform, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
+import { sql } from 'drizzle-orm';
+import type { Env } from './config.js';
+import type { Db } from './db/client.js';
+import { authPlugin } from './modules/auth/plugin.js';
+import { authRoutes } from './modules/auth/routes.js';
+import { financeRoutes } from './modules/finance/routes.js';
+import { simulatorRoutes } from './modules/simulator/routes.js';
+
+export async function buildServer(env: Env, db: Db) {
+  const app = Fastify({
+    logger: { level: env.NODE_ENV === 'production' ? 'info' : 'debug', redact: ['req.headers.authorization', 'req.headers.cookie'] },
+    trustProxy: true,
+  }).withTypeProvider<ZodTypeProvider>();
+
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+
+  await app.register(helmet);
+  await app.register(cors, { origin: env.APP_ORIGIN, credentials: true });
+  await app.register(cookie);
+  await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
+  await app.register(swagger, {
+    openapi: { openapi: '3.1.0', info: { title: "NySo's API", version: '0.1.0' } },
+    transform: jsonSchemaTransform,
+  });
+  if (env.NODE_ENV !== 'production') await app.register(swaggerUi, { routePrefix: '/docs' });
+  await app.register(authPlugin, { secret: env.JWT_SECRET });
+
+  app.get('/health', { schema: { hide: true } }, async () => {
+    await db.execute(sql`select 1`);
+    return { status: 'ok' };
+  });
+
+  await app.register(authRoutes, { prefix: '/auth', db, allowSignup: env.ALLOW_SIGNUP, secureCookies: env.NODE_ENV === 'production' });
+  await app.register(financeRoutes, { prefix: '/finance', db });
+  await app.register(simulatorRoutes, { prefix: '/simulator' });
+
+  return app;
+}

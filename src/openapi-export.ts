@@ -1,0 +1,22 @@
+// Prints the OpenAPI document without a database (used by nysos-app codegen).
+import { buildServer } from './server.js';
+import type { Env } from './config.js';
+import type { Db } from './db/client.js';
+
+const env = {
+  NODE_ENV: 'test',
+  PORT: 0,
+  DATABASE_URL: 'postgres://unused',
+  ENCRYPTION_KEY: '0'.repeat(64),
+  JWT_SECRET: 'x'.repeat(32),
+  APP_ORIGIN: 'http://localhost:5173',
+  RP_ID: 'localhost',
+  RP_NAME: "NySo's",
+  TZ: 'Europe/Madrid',
+  ALLOW_SIGNUP: false,
+} satisfies Env;
+
+const app = await buildServer(env, {} as Db);
+await app.ready();
+process.stdout.write(JSON.stringify(app.swagger(), null, 2));
+await app.close();

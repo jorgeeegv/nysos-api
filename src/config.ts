@@ -1,0 +1,28 @@
+import { z } from 'zod';
+
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().default(3000),
+  DATABASE_URL: z.url(),
+  ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i, 'ENCRYPTION_KEY must be 32 bytes in hex'),
+  JWT_SECRET: z.string().min(32),
+  APP_ORIGIN: z.url(),
+  RP_ID: z.string().min(1),
+  RP_NAME: z.string().default("NySo's"),
+  TZ: z.string().default('Europe/Madrid'),
+  ALLOW_SIGNUP: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+});
+
+export type Env = z.infer<typeof EnvSchema>;
+
+export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
+  const parsed = EnvSchema.safeParse(source);
+  if (!parsed.success) {
+    console.error('Invalid environment:', z.prettifyError(parsed.error));
+    process.exit(1);
+  }
+  return parsed.data;
+}

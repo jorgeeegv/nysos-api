@@ -1,0 +1,27 @@
+import { PgBoss } from 'pg-boss';
+import pino from 'pino';
+import { loadEnv } from './config.js';
+import { createDb } from './db/client.js';
+import { syncGarmin } from './modules/integrations/garmin/sync.js';
+
+const env = loadEnv();
+const log = pino({ level: env.NODE_ENV === 'production' ? 'info' : 'debug' });
+const { db, pool } = createDb(env.DATABASE_URL);
+const boss = new PgBoss(env.DATABASE_URL);
+boss.on('error', (err) => log.error(err));
+
+const GARMIN_SYNC = 'garmin-sync';
+
+await boss.start();
+await boss.createQueue(GARMIN_SYNC);
+await boss.schedule(GARMIN_SYNC, '*/30 * * * *', null, { tz: env.TZ });
+await boss.work(GARMIN_SYNC, async () => syncGarmin({ db, encryptionKey: env.ENCRYPTION_KEY, log }));
+log.info('worker started');
+
+const shutdown = async () => {
+  await boss.stop();
+  await pool.end();
+  process.exit(0);
+};
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
