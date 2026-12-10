@@ -6,7 +6,8 @@ import type { Db } from '../../db/client.js';
 import { users } from '../../db/schema/index.js';
 import { AuthError, hashPassword, issueRefreshToken, revokeFamilyByToken, rotateRefreshToken, verifyCredentials } from './service.js';
 
-const COOKIE = 'nysos_rt';
+export const REFRESH_COOKIE = 'nysos_rt';
+const COOKIE = REFRESH_COOKIE;
 const Credentials = z.object({ email: z.email(), password: z.string().min(12).max(256) });
 // El login no valida formato: solo comprueba credenciales (el registro sí exige email y 12+ caracteres).
 const LoginBody = z.object({ email: z.string().min(1).max(320), password: z.string().min(1).max(256) });
@@ -35,7 +36,7 @@ export const authRoutes: FastifyPluginAsyncZod<{ db: Db; allowSignup: boolean; s
         .insert(users)
         .values({ email: req.body.email.toLowerCase(), passwordHash: await hashPassword(req.body.password) })
         .returning();
-      const rt = await issueRefreshToken(db, user!.id);
+      const rt = await issueRefreshToken(db, user!.id, { userAgent: req.headers['user-agent'] });
       setRefreshCookie(reply, rt.token, rt.expiresAt);
       return reply.code(201).send({ accessToken: app.jwt.sign({ sub: user!.id }) });
     },
@@ -50,7 +51,7 @@ export const authRoutes: FastifyPluginAsyncZod<{ db: Db; allowSignup: boolean; s
     async (req, reply) => {
       try {
         const user = await verifyCredentials(db, req.body.email, req.body.password);
-        const rt = await issueRefreshToken(db, user.id);
+        const rt = await issueRefreshToken(db, user.id, { userAgent: req.headers['user-agent'] });
         setRefreshCookie(reply, rt.token, rt.expiresAt);
         return { accessToken: app.jwt.sign({ sub: user.id }) };
       } catch (err) {
@@ -67,7 +68,7 @@ export const authRoutes: FastifyPluginAsyncZod<{ db: Db; allowSignup: boolean; s
       const token = req.cookies[COOKIE];
       if (!token) return reply.code(401).send({ error: 'no_refresh' });
       try {
-        const next = await rotateRefreshToken(db, token);
+        const next = await rotateRefreshToken(db, token, req.headers['user-agent']);
         setRefreshCookie(reply, next.token, next.expiresAt);
         return { accessToken: app.jwt.sign({ sub: next.userId }) };
       } catch (err) {

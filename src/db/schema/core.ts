@@ -1,13 +1,21 @@
 import { pgTable, uuid, text, timestamp, integer, pgEnum, uniqueIndex, index } from 'drizzle-orm/pg-core';
 
+export const themePreference = pgEnum('theme_preference', ['system', 'light', 'dark']);
+
 export const users = pgTable('users', {
   id: uuid().primaryKey().defaultRandom(),
   email: text().notNull().unique(),
   passwordHash: text().notNull(),
+  displayName: text(),
+  theme: themePreference().notNull().default('system'),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
-/** Opaque refresh tokens (only the SHA-256 hash is stored). Rotated on every use; a reused token revokes its family. */
+/**
+ * Opaque refresh tokens (only the SHA-256 hash is stored). Rotated on every use; a reused token revokes its family.
+ * A family is one signed-in device ("sesión"); its first row's createdAt is when that device logged in.
+ */
 export const refreshTokens = pgTable(
   'refresh_tokens',
   {
@@ -18,9 +26,11 @@ export const refreshTokens = pgTable(
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     usedAt: timestamp({ withTimezone: true }),
     revokedAt: timestamp({ withTimezone: true }),
+    /** User-Agent of the device that obtained this token (to name the session in Ajustes). */
+    userAgent: text(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('refresh_tokens_hash_idx').on(t.tokenHash), index('refresh_tokens_family_idx').on(t.familyId)],
+  (t) => [uniqueIndex('refresh_tokens_hash_idx').on(t.tokenHash), index('refresh_tokens_family_idx').on(t.familyId), index('refresh_tokens_user_idx').on(t.userId)],
 );
 
 export const passkeys = pgTable('passkeys', {
