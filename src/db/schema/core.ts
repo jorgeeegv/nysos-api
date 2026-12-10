@@ -55,6 +55,10 @@ export const integrations = pgTable(
     keyExpiresAt: timestamp({ withTimezone: true }),
     lastSyncAt: timestamp({ withTimezone: true }),
     lastError: text(),
+    /** A sync holds this lease while it runs (API and worker are separate processes). */
+    syncLockedUntil: timestamp({ withTimezone: true }),
+    /** After a 429, no sync is attempted before this instant (Retry-After or default cooldown). */
+    rateLimitedUntil: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex('integrations_user_provider_idx').on(t.userId, t.provider)],
