@@ -13,6 +13,8 @@ import { authPlugin } from './modules/auth/plugin.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { financeRoutes } from './modules/finance/routes.js';
 import { simulatorRoutes } from './modules/simulator/routes.js';
+import { integrationRoutes } from './modules/integrations/routes.js';
+import { trainingRoutes } from './modules/training/routes.js';
 
 export async function buildServer(env: Env, db: Db) {
   const app = Fastify({
@@ -42,6 +44,12 @@ export async function buildServer(env: Env, db: Db) {
   await app.register(authRoutes, { prefix: '/auth', db, allowSignup: env.ALLOW_SIGNUP, secureCookies: env.NODE_ENV === 'production' });
   await app.register(financeRoutes, { prefix: '/finance', db });
   await app.register(simulatorRoutes, { prefix: '/simulator' });
+  await app.register(integrationRoutes, {
+    prefix: '/integrations',
+    db,
+    sync: { encryptionKey: env.ENCRYPTION_KEY, timeZone: env.TZ, dataDir: env.DATA_DIR },
+  });
+  await app.register(trainingRoutes, { prefix: '/training', db });
 
   return app;
 }

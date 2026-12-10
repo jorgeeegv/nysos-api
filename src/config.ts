@@ -10,6 +10,8 @@ const EnvSchema = z.object({
   RP_ID: z.string().min(1),
   RP_NAME: z.string().default("NySo's"),
   TZ: z.string().default('Europe/Madrid'),
+  /** Directory for original activity files from Garmin (mounted volume in production). */
+  DATA_DIR: z.string().optional(),
   ALLOW_SIGNUP: z
     .enum(['true', 'false'])
     .default('false')

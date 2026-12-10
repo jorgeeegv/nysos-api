@@ -1,16 +1,15 @@
 /**
  * Garmin Connect Personal API client.
  *
- * Auth flow (https://developer.garmin.com/gc-developer-program/personal/personal-api):
- *   POST {TOKEN_URL} with `Authorization: ApiKey <key>` -> access token valid for 24 h.
- * There are no refresh tokens: a new access token is requested when the cached one expires.
- *
- * Data endpoints are documented in Garmin's Swagger for the Personal API; they are mapped in
- * `sync.ts` once validated against a real key (see README, "Pendiente").
+ * Endpoints and auth follow Garmin's official client
+ * (https://github.com/garmin/connect-personal-api-python) and Swagger
+ * (https://developer.garmin.com/gc-developer-program/personal/swagger-docs/):
+ *   POST {BASE}/personalapitoken-service/personal-api/personal-api-key/token
+ *        Authorization: ApiKey <key>  ->  JWT access token (exp claim), valid up to 24 h, no refresh.
+ *   GET  {BASE}/<service>/...         Authorization: Bearer <jwt>
  */
-const TOKEN_URL =
-  'https://personal.connectapi.garmin.com/personalapitoken-service/personal-api/personal-api-key/token';
-
+export const GARMIN_BASE_URL = 'https://personal.connectapi.garmin.com';
+const TOKEN_PATH = '/personalapitoken-service/personal-api/personal-api-key/token';
 const SAFETY_MARGIN_MS = 5 * 60 * 1000;
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -29,6 +28,33 @@ interface CachedToken {
   expiresAt: number;
 }
 
+/** Reads the `exp` claim (seconds) of a JWT without verifying it. */
+export function jwtExpiryMs(jwt: string): number | null {
+  const payload = jwt.split('.')[1];
+  if (!payload) return null;
+  try {
+    const exp = (JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { exp?: unknown }).exp;
+    return typeof exp === 'number' ? exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The token endpoint returns a JWT; accept it as raw text, a JSON string or a JSON object. */
+export function extractToken(body: string): string | null {
+  const text = body.trim();
+  if (!text) return null;
+  if (text.startsWith('{')) {
+    const obj = JSON.parse(text) as Record<string, unknown>;
+    const v = obj.access_token ?? obj.accessToken ?? obj.token;
+    return typeof v === 'string' ? v : null;
+  }
+  const unquoted = text.startsWith('"') ? (JSON.parse(text) as string) : text;
+  return unquoted.split('.').length === 3 ? unquoted : null;
+}
+
+type Query = Record<string, string | number | undefined>;
+
 export class GarminPersonalClient {
   private token: CachedToken | null = null;
 
@@ -36,30 +62,29 @@ export class GarminPersonalClient {
     private readonly apiKey: string,
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly now: () => number = Date.now,
+    private readonly baseUrl: string = GARMIN_BASE_URL,
   ) {}
 
   async getAccessToken(): Promise<string> {
     if (this.token && this.token.expiresAt - SAFETY_MARGIN_MS > this.now()) return this.token.value;
 
-    const res = await this.fetchImpl(TOKEN_URL, {
+    const res = await this.fetchImpl(this.baseUrl + TOKEN_PATH, {
       method: 'POST',
-      headers: { Authorization: `ApiKey ${this.apiKey}`, Accept: 'application/json' },
+      headers: { Authorization: `ApiKey ${this.apiKey}` },
     });
+    if (res.status === 401 || res.status === 403) throw new GarminError('Garmin rejected the API key (revoked or expired?)', res.status);
     if (!res.ok) throw new GarminError(`Token request failed (${res.status})`, res.status);
 
-    const body = (await res.json()) as Record<string, unknown>;
-    const value = (body.access_token ?? body.accessToken ?? body.token) as string | undefined;
-    if (!value) throw new GarminError('Token response without access token');
-    const expiresIn = Number(body.expires_in ?? body.expiresIn);
-    this.token = {
-      value,
-      expiresAt: this.now() + (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn * 1000 : DEFAULT_TTL_MS),
-    };
+    const value = extractToken(await res.text());
+    if (!value) throw new GarminError('Token response without a JWT');
+    this.token = { value, expiresAt: jwtExpiryMs(value) ?? this.now() + DEFAULT_TTL_MS };
     return value;
   }
 
-  /** Authenticated GET against a Personal API data endpoint. Retries once on 401 with a fresh token. */
-  async get<T>(url: string): Promise<T> {
+  private async request(path: string, query: Query = {}): Promise<Response> {
+    const url = new URL(this.baseUrl + path);
+    for (const [k, v] of Object.entries(query)) if (v !== undefined) url.searchParams.set(k, String(v));
+
     for (let attempt = 0; attempt < 2; attempt++) {
       const token = await this.getAccessToken();
       const res = await this.fetchImpl(url, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
@@ -68,9 +93,29 @@ export class GarminPersonalClient {
         continue;
       }
       if (res.status === 429) throw new GarminError('Rate limited by Garmin', 429);
-      if (!res.ok) throw new GarminError(`GET ${url} failed (${res.status})`, res.status);
-      return (await res.json()) as T;
+      if (!res.ok) throw new GarminError(`GET ${path} failed (${res.status})`, res.status);
+      return res;
     }
     throw new GarminError('Unauthorized after token refresh', 401);
+  }
+
+  async get<T>(path: string, query: Query = {}): Promise<T | null> {
+    const res = await this.request(path, query);
+    if (res.status === 204) return null;
+    const text = await res.text();
+    return text ? (JSON.parse(text) as T) : null;
+  }
+
+  // --- Wrappers (same paths as Garmin's official client) ---
+  userSummary = (date: string) => this.get<Record<string, unknown>>('/usersummary-service/usersummary/daily', { calendarDate: date });
+  dailySleep = (date: string) => this.get<Record<string, unknown>>('/sleep-service/sleep/dailySleep', { date });
+  dailyHrv = (date: string) => this.get<Record<string, unknown>>(`/hrv-service/hrv/${date}`);
+  searchActivities = (startDate: string, endDate: string, start = 0, limit = 100) =>
+    this.get<Record<string, unknown>[]>('/activitylist-service/activities/search/activities', { start, limit, startDate, endDate });
+
+  /** Original activity file (ZIP containing the .FIT). */
+  async downloadActivity(activityId: string | number): Promise<Uint8Array> {
+    const res = await this.request(`/download-service/files/activity/${activityId}`);
+    return new Uint8Array(await res.arrayBuffer());
   }
 }

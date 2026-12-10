@@ -15,7 +15,7 @@ const GARMIN_SYNC = 'garmin-sync';
 await boss.start();
 await boss.createQueue(GARMIN_SYNC);
 await boss.schedule(GARMIN_SYNC, '*/30 * * * *', null, { tz: env.TZ });
-await boss.work(GARMIN_SYNC, async () => syncGarmin({ db, encryptionKey: env.ENCRYPTION_KEY, log }));
+await boss.work(GARMIN_SYNC, async () => syncGarmin({ db, encryptionKey: env.ENCRYPTION_KEY, timeZone: env.TZ, dataDir: env.DATA_DIR, log }));
 log.info('worker started');
 
 const shutdown = async () => {
