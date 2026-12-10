@@ -1,3 +1,4 @@
+SHELL := bash
 # nysos-api: comandos de desarrollo. Los secretos los inyecta Doppler (proyecto nysos, config dev).
 # Autenticación de Doppler, una de las dos (el token nunca se escribe en este fichero):
 #   - doppler login                         recomendado; el token queda en el llavero del sistema
