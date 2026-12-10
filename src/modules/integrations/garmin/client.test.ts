@@ -55,3 +55,16 @@ describe('GarminPersonalClient', () => {
     await expect(new GarminPersonalClient('bad', fetchMock as unknown as typeof fetch).getAccessToken()).rejects.toThrow(/rejected the API key/);
   });
 });
+
+describe('downloadActivity', () => {
+  it('asks for any content type (Garmin answers 406 to application/json on binary files)', async () => {
+    const calls: RequestInit[] = [];
+    const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      calls.push(init ?? {});
+      return calls.length === 1 ? text(jwt(9_999_999_999)) : new Response(new Uint8Array([80, 75]), { status: 200 });
+    });
+    const bytes = await new GarminPersonalClient('k', fetchMock as unknown as typeof fetch).downloadActivity(42);
+    expect(bytes).toEqual(new Uint8Array([80, 75]));
+    expect(calls[1]?.headers).toMatchObject({ Accept: '*/*' });
+  });
+});
