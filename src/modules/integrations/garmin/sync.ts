@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, lt, or } from 'drizzle-orm';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Db } from '../../../db/client.js';
@@ -31,21 +31,47 @@ export interface SyncResult {
 const BACKFILL_DAYS = 30;
 const INCREMENTAL_DAYS = 3; // Garmin keeps updating the last days (late syncs, sleep scored next morning)
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const LEASE_MS = 15 * 60 * 1000; // longer than a 30-day backfill; expires on its own if the process dies
+const DEFAULT_COOLDOWN_MS = 60 * 60 * 1000; // Garmin does not publish limits: 1 h when it sends no Retry-After
+/** Optional calls (sleep, HRV) may 404 on days without data, but a 429 must stop the run. */
+const optional = <T>(p: Promise<T>) => p.catch((err) => (err instanceof GarminError && err.status === 429 ? Promise.reject(err) : null));
 
 export async function syncIntegration(deps: SyncDeps, row: typeof integrations.$inferSelect, opts: { backfillDays?: number } = {}): Promise<SyncResult> {
   const { db, log } = deps;
+  const result: SyncResult = { integrationId: row.id, days: 0, activities: 0, files: 0 };
+
+  // Atomic lease: one sync per integration at a time, and none while Garmin's cooldown lasts.
+  const now = new Date();
+  const [claimed] = await db
+    .update(integrations)
+    .set({ syncLockedUntil: new Date(now.getTime() + LEASE_MS) })
+    .where(
+      and(
+        eq(integrations.id, row.id),
+        or(isNull(integrations.syncLockedUntil), lt(integrations.syncLockedUntil, now)),
+        or(isNull(integrations.rateLimitedUntil), lt(integrations.rateLimitedUntil, now)),
+      ),
+    )
+    .returning({ rateLimitedUntil: integrations.rateLimitedUntil });
+  if (!claimed) {
+    const [cur] = await db.select({ until: integrations.rateLimitedUntil }).from(integrations).where(eq(integrations.id, row.id));
+    result.error =
+      cur?.until && cur.until > now ? `Rate limited by Garmin until ${cur.until.toISOString()}` : 'A Garmin sync is already running';
+    log.info({ integration: row.id, reason: result.error }, 'garmin sync skipped');
+    return result;
+  }
+
   const client = (deps.clientFactory ?? ((k) => new GarminPersonalClient(k)))(decryptSecret(row.secretEnc, deps.encryptionKey));
   const today = isoDateInTz(new Date(), deps.timeZone);
   const span = opts.backfillDays ?? (row.lastSyncAt ? INCREMENTAL_DAYS : BACKFILL_DAYS);
   const from = addDays(today, -(span - 1));
-  const result: SyncResult = { integrationId: row.id, days: 0, activities: 0, files: 0 };
 
   try {
     for (const day of dateRange(from, today)) {
       const [summary, sleep, hrv] = await Promise.all([
         client.userSummary(day),
-        client.dailySleep(day).catch(() => null),
-        client.dailyHrv(day).catch(() => null),
+        optional(client.dailySleep(day)),
+        optional(client.dailyHrv(day)),
       ]);
       const values = mapDailyHealth(summary, sleep, hrv);
       await db
@@ -92,11 +118,14 @@ export async function syncIntegration(deps: SyncDeps, row: typeof integrations.$
       }
     }
 
-    await db.update(integrations).set({ lastSyncAt: new Date(), lastError: null }).where(eq(integrations.id, row.id));
+    await db.update(integrations).set({ lastSyncAt: new Date(), lastError: null, syncLockedUntil: null }).where(eq(integrations.id, row.id));
     log.info({ ...result }, 'garmin sync ok');
   } catch (err) {
     result.error = err instanceof GarminError ? err.message : 'Unexpected error during Garmin sync';
-    await db.update(integrations).set({ lastError: result.error }).where(eq(integrations.id, row.id));
+    const rateLimitedUntil =
+      err instanceof GarminError && err.status === 429 ? new Date(Date.now() + (err.retryAfterMs ?? DEFAULT_COOLDOWN_MS)) : null;
+    if (rateLimitedUntil) result.error = `Rate limited by Garmin until ${rateLimitedUntil.toISOString()}`;
+    await db.update(integrations).set({ lastError: result.error, syncLockedUntil: null, rateLimitedUntil }).where(eq(integrations.id, row.id));
     log.warn({ integration: row.id, err }, 'garmin sync failed');
     if (!(err instanceof GarminError)) throw err;
   }

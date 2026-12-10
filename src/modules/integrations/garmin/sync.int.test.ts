@@ -56,4 +56,49 @@ describe.skipIf(!url)('sincronización de Garmin', () => {
       await rm(dataDir, { recursive: true, force: true });
     }
   });
+
+  it('respeta el 429: guarda el enfriamiento y no vuelve a llamar a Garmin hasta que pase', async () => {
+    const [user] = await db.insert(users).values({ email: `garmin429-${Date.now()}@test.local`, passwordHash: 'x' }).returning();
+    const [row] = await db.insert(integrations).values({ userId: user!.id, provider: 'garmin', secretEnc: encryptSecret('k', KEY) }).returning();
+    let calls = 0;
+    const fake = {
+      userSummary: async () => {
+        calls++;
+        throw new GarminError('Rate limited by Garmin', 429, 60_000);
+      },
+      dailySleep: async () => null,
+      dailyHrv: async () => null,
+    } as unknown as GarminPersonalClient;
+    const deps = { db, encryptionKey: KEY, timeZone: 'Europe/Madrid', log: silent, clientFactory: () => fake };
+    try {
+      const first = await syncIntegration(deps, row!, { backfillDays: 1 });
+      expect(first.error).toMatch(/^Rate limited by Garmin until /);
+      const [after] = await db.select().from(integrations).where(eq(integrations.id, row!.id));
+      expect(after?.rateLimitedUntil?.getTime()).toBeGreaterThan(Date.now() + 30_000);
+      expect(after?.syncLockedUntil).toBeNull();
+
+      const second = await syncIntegration(deps, after!, { backfillDays: 1 });
+      expect(second.error).toMatch(/^Rate limited by Garmin until /);
+      expect(calls).toBe(1);
+    } finally {
+      await db.delete(users).where(eq(users.id, user!.id));
+    }
+  });
+
+  it('no lanza dos sincronizaciones a la vez de la misma cuenta', async () => {
+    const [user] = await db.insert(users).values({ email: `garminlock-${Date.now()}@test.local`, passwordHash: 'x' }).returning();
+    const [row] = await db
+      .insert(integrations)
+      .values({ userId: user!.id, provider: 'garmin', secretEnc: encryptSecret('k', KEY), syncLockedUntil: new Date(Date.now() + 60_000) })
+      .returning();
+    try {
+      const r = await syncIntegration(
+        { db, encryptionKey: KEY, timeZone: 'Europe/Madrid', log: silent, clientFactory: () => ({}) as GarminPersonalClient },
+        row!,
+      );
+      expect(r.error).toBe('A Garmin sync is already running');
+    } finally {
+      await db.delete(users).where(eq(users.id, user!.id));
+    }
+  });
 });

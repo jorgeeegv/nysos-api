@@ -29,6 +29,13 @@
       "when": 1796918294162,
       "tag": "0003_planning",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796921825982,
+      "tag": "0004_garmin_sync_lease",
+      "breakpoints": true
     }
   ]
 }
