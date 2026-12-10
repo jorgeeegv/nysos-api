@@ -15,6 +15,13 @@
       "when": 1796911223460,
       "tag": "0001_garmin_metrics",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796915141528,
+      "tag": "0002_user_settings",
+      "breakpoints": true
     }
   ]
 }
