@@ -8,6 +8,8 @@ import { AuthError, hashPassword, issueRefreshToken, revokeFamilyByToken, rotate
 
 const COOKIE = 'nysos_rt';
 const Credentials = z.object({ email: z.email(), password: z.string().min(12).max(256) });
+// El login no valida formato: solo comprueba credenciales (el registro sí exige email y 12+ caracteres).
+const LoginBody = z.object({ email: z.string().min(1).max(320), password: z.string().min(1).max(256) });
 const TokenResponse = z.object({ accessToken: z.string() });
 
 export const authRoutes: FastifyPluginAsyncZod<{ db: Db; allowSignup: boolean; secureCookies: boolean }> = async (app, opts) => {
@@ -43,7 +45,7 @@ export const authRoutes: FastifyPluginAsyncZod<{ db: Db; allowSignup: boolean; s
     '/login',
     {
       config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
-      schema: { tags: ['auth'], body: Credentials, response: { 200: TokenResponse, 401: z.object({ error: z.string() }) } },
+      schema: { tags: ['auth'], body: LoginBody, response: { 200: TokenResponse, 401: z.object({ error: z.string() }) } },
     },
     async (req, reply) => {
       try {

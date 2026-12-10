@@ -18,7 +18,8 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node dist/db/migrate.js",
-    "openapi": "tsx src/openapi-export.ts > openapi.json"
+    "openapi": "tsx src/openapi-export.ts > openapi.json",
+    "seed:user": "tsx src/scripts/seed-user.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

@@ -15,7 +15,7 @@ endif
 
 REQUIRED_VARS := DATABASE_URL ENCRYPTION_KEY JWT_SECRET APP_ORIGIN RP_ID
 
-.PHONY: help install dev worker test lint typecheck check build migrate db-generate openapi doppler-check
+.PHONY: help install dev worker test lint typecheck check build migrate db-generate openapi doppler-check seed-user
 
 help: ## Lista los comandos
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -55,3 +55,7 @@ db-generate: ## Genera una migración tras cambiar src/db/schema
 
 openapi: ## Regenera openapi.json (lo consume nysos-app)
 	pnpm openapi
+
+seed-user: doppler-check ## Usuario de prueba en local: make seed-user U=jorge P=jorge (no en producción)
+	@test -n "$(U)" -a -n "$(P)" || { echo "Uso: make seed-user U=<usuario> P=<contraseña>"; exit 1; }
+	$(DOPPLER_RUN) pnpm -s seed:user "$(U)" "$(P)"
