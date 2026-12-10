@@ -13,6 +13,7 @@ import { authPlugin } from './modules/auth/plugin.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { accountRoutes } from './modules/account/routes.js';
 import { financeRoutes } from './modules/finance/routes.js';
+import { goalRoutes } from './modules/goals/routes.js';
 import { simulatorRoutes } from './modules/simulator/routes.js';
 import { integrationRoutes } from './modules/integrations/routes.js';
 import { trainingRoutes } from './modules/training/routes.js';
@@ -45,6 +46,7 @@ export async function buildServer(env: Env, db: Db) {
   await app.register(authRoutes, { prefix: '/auth', db, allowSignup: env.ALLOW_SIGNUP, secureCookies: env.NODE_ENV === 'production' });
   await app.register(accountRoutes, { prefix: '/account', db });
   await app.register(financeRoutes, { prefix: '/finance', db });
+  await app.register(goalRoutes, { prefix: '/goals', db });
   await app.register(simulatorRoutes, { prefix: '/simulator' });
   await app.register(integrationRoutes, {
     prefix: '/integrations',

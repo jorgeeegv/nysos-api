@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { createDb } from '../../db/client.js';
-import { runMigrations } from '../../db/migrate.js';
 import { refreshTokens, users } from '../../db/schema/index.js';
 import { buildServer } from '../../server.js';
 import { hashPassword, REFRESH_TTL_DAYS, REUSE_GRACE_MS, rotateRefreshToken, issueRefreshToken } from '../auth/service.js';
@@ -31,7 +30,6 @@ describe.skipIf(!url)('ajustes de cuenta y sesión persistente', () => {
   const auth = (s: { access: string; rt: string }) => ({ authorization: `Bearer ${s.access}`, cookie: `nysos_rt=${s.rt}` });
 
   beforeAll(async () => {
-    await runMigrations(url!);
     const env = {
       NODE_ENV: 'test',
       PORT: 0,
