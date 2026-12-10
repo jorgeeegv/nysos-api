@@ -27,6 +27,7 @@ describe.skipIf(!url)('presupuesto y objetivos', () => {
       RP_NAME: "NySo's",
       TZ: 'Europe/Madrid',
       ALLOW_SIGNUP: false,
+      GARMIN_MIN_SYNC_HOURS: 3,
     } satisfies Env;
     app = await buildServer(env, db);
     for (const email of emails) {

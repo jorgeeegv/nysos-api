@@ -30,7 +30,7 @@ install: ## Instala dependencias
 dev: doppler-check ## API en http://localhost:3000 (docs en /docs); aplica migraciones al arrancar
 	$(DOPPLER_RUN) pnpm dev
 
-worker: doppler-check ## Worker de jobs (sync Garmin cada 30 min)
+worker: doppler-check ## Worker de jobs (la sync de Garmin es bajo demanda desde la PWA)
 	$(DOPPLER_RUN) pnpm dev:worker
 
 test: ## Tests unitarios

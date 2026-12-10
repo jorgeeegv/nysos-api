@@ -10,7 +10,7 @@ Stack: Node 26 LTS · Fastify 5 · Zod 4 · Drizzle ORM · PostgreSQL 18 · pg-b
 doppler login        # una vez; o export DOPPLER_TOKEN=<service token dev>
 make install
 make dev             # API en :3000, docs en /docs
-make worker          # worker de jobs (sync Garmin cada 30 min)
+make worker          # worker de jobs (sin jobs de Garmin: la sync es bajo demanda)
 make check           # lint + tipos + tests
 make help            # resto de comandos
 ```
@@ -54,6 +54,7 @@ Ningún secreto vive en este repo ni en ficheros `.env`. Todos se gestionan en D
 | `GARMIN_API_KEY` | Opcional: clave de la Garmin Personal API gestionada en Doppler (`make garmin-key` en nysos-infra) |
 | `GARMIN_KEY_EXPIRES_ON` | Opcional: caducidad de la clave (`YYYY-MM-DD`), se muestra en la PWA |
 | `GARMIN_USER` | Opcional: login del dueño de la clave; no hace falta si solo hay un usuario |
+| `GARMIN_MIN_SYNC_HOURS` | Horas mínimas entre sincronizaciones con Garmin (por defecto `3`) |
 | `PORT`, `TZ`, `NODE_ENV` | No secretos, con valor por defecto |
 
 La clave de Garmin se guarda siempre cifrada con AES-256-GCM (`ENCRYPTION_KEY`), venga de Doppler o de la PWA.
@@ -76,10 +77,12 @@ En CI solo se usan valores ficticios de test.
 1. Crea tu clave en Garmin Connect web, en Personal API Key (elige caducidad; solo se muestra una vez).
 2. Guárdala de una de estas dos formas:
    - **Doppler** (recomendado): `make garmin-key` en nysos-infra. Al arrancar, la API la asocia a tu usuario
-     (o al de `GARMIN_USER`), la cifra en la BD y lanza un backfill de 30 días. Si la rotas en Doppler, basta con
+     (o al de `GARMIN_USER`), la cifra en la BD; el backfill de 30 días se hace la primera vez que abras Fitness. Si la rotas en Doppler, basta con
      reiniciar la API. Mientras exista `GARMIN_API_KEY`, la PWA no permite cambiarla ni desconectarla (409).
    - **PWA** (Entreno, Conectar Garmin): la API la valida pidiendo un token, la cifra y lanza el backfill.
-3. Después el worker sincroniza los últimos 3 días cada 30 min. También puedes forzarlo desde la PWA.
+3. Después solo se sincroniza **bajo demanda**: la PWA llama a `POST /integrations/garmin/sync` al abrir Fitness con la app
+   visible, y la API solo llama a Garmin si la última sincronización tiene más de `GARMIN_MIN_SYNC_HOURS` (3 h). Cada pasada
+   pide los últimos 3 días. Hay una sola sincronización a la vez por cuenta y, tras un 429, se respeta el `Retry-After` (o 1 h).
 
 Datos: resumen diario (pasos, FC en reposo, estrés, Body Battery, calorías, minutos de intensidad, SpO2, respiración),
 sueño (duración y puntuación), HRV nocturna y actividades, más el fichero original (ZIP con el .FIT) en `DATA_DIR`.

@@ -14,6 +14,7 @@ const env = {
   RP_NAME: "NySo's",
   TZ: 'Europe/Madrid',
   ALLOW_SIGNUP: false,
+      GARMIN_MIN_SYNC_HOURS: 3,
 } satisfies Env;
 
 const app = await buildServer(env, {} as Db);

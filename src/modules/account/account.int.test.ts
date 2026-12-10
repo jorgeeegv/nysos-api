@@ -41,6 +41,7 @@ describe.skipIf(!url)('ajustes de cuenta y sesión persistente', () => {
       RP_NAME: "NySo's",
       TZ: 'Europe/Madrid',
       ALLOW_SIGNUP: false,
+      GARMIN_MIN_SYNC_HOURS: 3,
     } satisfies Env;
     app = await buildServer(env, db);
     await db.insert(users).values({ email, passwordHash: await hashPassword(password) });
