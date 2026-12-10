@@ -17,6 +17,7 @@ import { goalRoutes } from './modules/goals/routes.js';
 import { simulatorRoutes } from './modules/simulator/routes.js';
 import { integrationRoutes } from './modules/integrations/routes.js';
 import { trainingRoutes } from './modules/training/routes.js';
+import { envGarminKey } from './modules/integrations/garmin/env-key.js';
 
 export async function buildServer(env: Env, db: Db) {
   const app = Fastify({
@@ -52,7 +53,8 @@ export async function buildServer(env: Env, db: Db) {
     prefix: '/integrations',
     db,
     sync: { encryptionKey: env.ENCRYPTION_KEY, timeZone: env.TZ, dataDir: env.DATA_DIR },
-    managedByDoppler: Boolean(env.GARMIN_API_KEY),
+    minSyncIntervalMs: env.GARMIN_MIN_SYNC_HOURS * 3600_000,
+    envKey: envGarminKey(env),
   });
   await app.register(trainingRoutes, { prefix: '/training', db });
 

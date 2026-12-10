@@ -20,6 +20,8 @@ const EnvSchema = z.object({
   GARMIN_KEY_EXPIRES_ON: emptyAsUndefined(z.iso.date().optional()),
   /** Owner of GARMIN_API_KEY (login/email). Not needed with a single user. */
   GARMIN_USER: emptyAsUndefined(z.string().min(1).optional()),
+  /** Garmin syncs only on demand (Fitness open in the PWA) and at most once per this many hours. */
+  GARMIN_MIN_SYNC_HOURS: z.coerce.number().positive().default(3),
   ALLOW_SIGNUP: z
     .enum(['true', 'false'])
     .default('false')

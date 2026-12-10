@@ -2371,6 +2371,15 @@
                     },
                     "managedByDoppler": {
                       "type": "boolean"
+                    },
+                    "syncing": {
+                      "type": "boolean"
+                    },
+                    "nextSyncAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -2378,7 +2387,9 @@
                     "keyExpiresAt",
                     "lastSyncAt",
                     "lastError",
-                    "managedByDoppler"
+                    "managedByDoppler",
+                    "syncing",
+                    "nextSyncAt"
                   ],
                   "additionalProperties": false
                 }
@@ -2455,6 +2466,15 @@
                     },
                     "managedByDoppler": {
                       "type": "boolean"
+                    },
+                    "syncing": {
+                      "type": "boolean"
+                    },
+                    "nextSyncAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -2462,7 +2482,9 @@
                     "keyExpiresAt",
                     "lastSyncAt",
                     "lastError",
-                    "managedByDoppler"
+                    "managedByDoppler",
+                    "syncing",
+                    "nextSyncAt"
                   ],
                   "additionalProperties": false
                 }
@@ -2544,23 +2566,6 @@
         "tags": [
           "integrations"
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "days": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 90
-                  }
-                }
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Default Response",
@@ -2569,23 +2574,65 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "days": {
-                      "type": "number"
+                    "started": {
+                      "type": "boolean"
                     },
-                    "activities": {
-                      "type": "number"
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "started",
+                        "fresh",
+                        "running",
+                        "rate_limited"
+                      ]
                     },
-                    "files": {
-                      "type": "number"
-                    },
-                    "error": {
-                      "type": "string"
+                    "nextSyncAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
-                    "days",
-                    "activities",
-                    "files"
+                    "started",
+                    "reason",
+                    "nextSyncAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "started": {
+                      "type": "boolean"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "started",
+                        "fresh",
+                        "running",
+                        "rate_limited"
+                      ]
+                    },
+                    "nextSyncAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "started",
+                    "reason",
+                    "nextSyncAt"
                   ],
                   "additionalProperties": false
                 }
