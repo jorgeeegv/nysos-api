@@ -43,6 +43,13 @@
       "when": 1797021240675,
       "tag": "0005_supplement_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797022507640,
+      "tag": "0006_finance_ingest_notify",
+      "breakpoints": true
     }
   ]
 }

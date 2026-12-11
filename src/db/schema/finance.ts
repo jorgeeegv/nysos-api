@@ -1,9 +1,12 @@
-import { pgTable, uuid, text, timestamp, bigint, char, date, pgEnum, index, numeric, boolean, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, timestamp, bigint, char, date, pgEnum, index, numeric, boolean, smallint, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { users } from './core.js';
 
 export const accountKind = pgEnum('account_kind', ['checking', 'savings', 'cash', 'broker', 'other']);
 export const categoryNature = pgEnum('category_nature', ['need', 'want', 'income', 'saving']);
 export const txKind = pgEnum('tx_kind', ['income', 'expense', 'transfer']);
+/** pending: entró sola (Atajo de iOS) y falta revisarla; confirmed: revisada o creada a mano. */
+export const txStatus = pgEnum('tx_status', ['confirmed', 'pending']);
+export const txSource = pgEnum('tx_source', ['manual', 'shortcut']);
 export const investmentKind = pgEnum('investment_kind', ['index_fund', 'etf', 'stock', 'crypto', 'deposit', 'pension', 'other']);
 export const flowKind = pgEnum('flow_kind', ['contribution', 'withdrawal']);
 
@@ -60,10 +63,41 @@ export const transactions = pgTable(
     recurringId: uuid().references(() => recurringTemplates.id, { onDelete: 'set null' }),
     note: text(),
     tags: text().array().notNull().default([]),
+    status: txStatus().notNull().default('confirmed'),
+    source: txSource().notNull().default('manual'),
+    /** Comercio tal y como llega del Atajo (Cartera o notificación del banco). */
+    merchant: text(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('transactions_user_date_idx').on(t.userId, t.occurredOn)],
 );
+
+/**
+ * Token del webhook de ingesta (Atajos de iOS). Se guarda solo su SHA-256; el valor se muestra una vez al crearlo.
+ * Un token por usuario: rotarlo invalida el anterior.
+ */
+export const financeIngestTokens = pgTable('finance_ingest_tokens', {
+  userId: uuid()
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  tokenHash: text().notNull().unique(),
+  /** Cuenta a la que van los movimientos si el Atajo no indica otra. */
+  defaultAccountId: uuid().references(() => accounts.id, { onDelete: 'set null' }),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  lastUsedAt: timestamp({ withTimezone: true }),
+});
+
+/** Preferencias de avisos push de finanzas y estado del aviso de presupuesto (para no repetirlo en el mes). */
+export const financeNotifySettings = pgTable('finance_notify_settings', {
+  userId: uuid()
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  newTransactions: boolean().notNull().default(true),
+  budget: boolean().notNull().default(true),
+  /** Mes (YYYY-MM) y nivel ya avisados: 1 = 80 % del tope, 2 = tope superado. */
+  budgetAlertMonth: text(),
+  budgetAlertLevel: smallint().notNull().default(0),
+});
 
 export const investments = pgTable('investments', {
   id: uuid().primaryKey().defaultRandom(),
