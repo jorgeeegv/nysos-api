@@ -7,7 +7,7 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
 import { sql } from 'drizzle-orm';
-import type { Env } from './config.js';
+import { vapidFromEnv, type Env } from './config.js';
 import type { Db } from './db/client.js';
 import { authPlugin } from './modules/auth/plugin.js';
 import { authRoutes } from './modules/auth/routes.js';
@@ -17,6 +17,7 @@ import { goalRoutes } from './modules/goals/routes.js';
 import { simulatorRoutes } from './modules/simulator/routes.js';
 import { integrationRoutes } from './modules/integrations/routes.js';
 import { trainingRoutes } from './modules/training/routes.js';
+import { reminderRoutes } from './modules/reminders/routes.js';
 import { envGarminKey } from './modules/integrations/garmin/env-key.js';
 
 export async function buildServer(env: Env, db: Db) {
@@ -61,6 +62,7 @@ export async function buildServer(env: Env, db: Db) {
     envKey: envGarminKey(env),
   });
   await app.register(trainingRoutes, { prefix: '/training', db });
+  await app.register(reminderRoutes, { prefix: '/reminders', db, vapid: vapidFromEnv(env), appOrigin: env.APP_ORIGIN });
 
   return app;
 }
