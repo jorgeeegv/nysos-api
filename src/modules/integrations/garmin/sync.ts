@@ -100,8 +100,15 @@ export async function syncIntegration(deps: SyncDeps, row: typeof integrations.$
         .where(and(eq(activities.userId, row.userId), eq(activities.source, 'garmin'), isNull(activities.fitPath)))
         .limit(20);
       const dir = join(deps.dataDir, 'garmin', row.userId);
-      await mkdir(dir, { recursive: true });
-      for (const a of missing) {
+      // Sin carpeta escribible no se guardan los .FIT, pero salud y actividades ya están en la BD: no se aborta.
+      const writable = await mkdir(dir, { recursive: true }).then(
+        () => true,
+        (err: unknown) => {
+          log.warn({ dir, err }, 'garmin activity files disabled: DATA_DIR is not writable');
+          return false;
+        },
+      );
+      for (const a of writable ? missing : []) {
         // A file that fails must not abort the sync: health data and activities are already stored.
         try {
           const path = join(dir, `${a.externalId}.zip`);
