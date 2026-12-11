@@ -36,6 +36,20 @@
       "when": 1796921825982,
       "tag": "0004_garmin_sync_lease",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797021240675,
+      "tag": "0005_supplement_reminders",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797022507640,
+      "tag": "0006_finance_ingest_notify",
+      "breakpoints": true
     }
   ]
 }

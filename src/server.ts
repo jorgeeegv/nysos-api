@@ -7,16 +7,18 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
 import { sql } from 'drizzle-orm';
-import type { Env } from './config.js';
+import { vapidFromEnv, type Env } from './config.js';
 import type { Db } from './db/client.js';
 import { authPlugin } from './modules/auth/plugin.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { accountRoutes } from './modules/account/routes.js';
 import { financeRoutes } from './modules/finance/routes.js';
+import { financeIngestRoutes } from './modules/finance/ingest.js';
 import { goalRoutes } from './modules/goals/routes.js';
 import { simulatorRoutes } from './modules/simulator/routes.js';
 import { integrationRoutes } from './modules/integrations/routes.js';
 import { trainingRoutes } from './modules/training/routes.js';
+import { reminderRoutes } from './modules/reminders/routes.js';
 import { envGarminKey } from './modules/integrations/garmin/env-key.js';
 
 export async function buildServer(env: Env, db: Db) {
@@ -50,7 +52,11 @@ export async function buildServer(env: Env, db: Db) {
 
   await app.register(authRoutes, { prefix: '/auth', db, allowSignup: env.ALLOW_SIGNUP, secureCookies: env.NODE_ENV === 'production' });
   await app.register(accountRoutes, { prefix: '/account', db });
-  await app.register(financeRoutes, { prefix: '/finance', db });
+  const vapid = vapidFromEnv(env);
+  const notifier = { db, vapid, appOrigin: env.APP_ORIGIN, log: app.log };
+  await app.register(financeRoutes, { prefix: '/finance', db, notifier });
+  // Fuera del hook de sesión: lo llaman los Atajos de iOS con su propio token.
+  await app.register(financeIngestRoutes, { prefix: '/finance', db, notifier, timeZone: env.TZ });
   await app.register(goalRoutes, { prefix: '/goals', db });
   await app.register(simulatorRoutes, { prefix: '/simulator' });
   await app.register(integrationRoutes, {
@@ -61,6 +67,7 @@ export async function buildServer(env: Env, db: Db) {
     envKey: envGarminKey(env),
   });
   await app.register(trainingRoutes, { prefix: '/training', db });
+  await app.register(reminderRoutes, { prefix: '/reminders', db, vapid, appOrigin: env.APP_ORIGIN });
 
   return app;
 }

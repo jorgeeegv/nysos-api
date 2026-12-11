@@ -22,6 +22,11 @@ const EnvSchema = z.object({
   GARMIN_USER: emptyAsUndefined(z.string().min(1).optional()),
   /** Garmin syncs only on demand (Fitness open in the PWA) and at most once per this many hours. */
   GARMIN_MIN_SYNC_HOURS: z.coerce.number().positive().default(3),
+  /** Web Push (recordatorios). Sin las dos claves la función queda desactivada. `make vapid-keys` en nysos-infra. */
+  VAPID_PUBLIC_KEY: emptyAsUndefined(z.string().min(40).optional()),
+  VAPID_PRIVATE_KEY: emptyAsUndefined(z.string().min(20).optional()),
+  /** mailto: o https: de contacto. Apple rechaza localhost; por defecto APP_ORIGIN. */
+  VAPID_SUBJECT: emptyAsUndefined(z.string().regex(/^(mailto:|https:)/).optional()),
   ALLOW_SIGNUP: z
     .enum(['true', 'false'])
     .default('false')
@@ -37,4 +42,11 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     process.exit(1);
   }
   return parsed.data;
+}
+
+/** Claves VAPID para Web Push, o null si no están configuradas. */
+export function vapidFromEnv(env: Env): { subject: string; publicKey: string; privateKey: string } | null {
+  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return null;
+  const subject = env.VAPID_SUBJECT ?? (env.APP_ORIGIN.startsWith('https:') ? env.APP_ORIGIN : 'mailto:admin@example.com');
+  return { subject, publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY };
 }
