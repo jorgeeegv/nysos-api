@@ -11,10 +11,13 @@ import type { Env } from './config.js';
 import type { Db } from './db/client.js';
 import { authPlugin } from './modules/auth/plugin.js';
 import { authRoutes } from './modules/auth/routes.js';
+import { accountRoutes } from './modules/account/routes.js';
 import { financeRoutes } from './modules/finance/routes.js';
+import { goalRoutes } from './modules/goals/routes.js';
 import { simulatorRoutes } from './modules/simulator/routes.js';
 import { integrationRoutes } from './modules/integrations/routes.js';
 import { trainingRoutes } from './modules/training/routes.js';
+import { envGarminKey } from './modules/integrations/garmin/env-key.js';
 
 export async function buildServer(env: Env, db: Db) {
   const app = Fastify({
@@ -29,6 +32,10 @@ export async function buildServer(env: Env, db: Db) {
   await app.register(cors, { origin: env.APP_ORIGIN, credentials: true });
   await app.register(cookie);
   await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
+  // Datos privados por usuario: ninguna CDN ni proxy intermedio (p. ej. AWS Amplify/CloudFront) debe cachearlos.
+  app.addHook('onSend', async (_req, reply) => {
+    if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
+  });
   await app.register(swagger, {
     openapi: { openapi: '3.1.0', info: { title: "NySo's API", version: '0.1.0' } },
     transform: jsonSchemaTransform,
@@ -42,12 +49,16 @@ export async function buildServer(env: Env, db: Db) {
   });
 
   await app.register(authRoutes, { prefix: '/auth', db, allowSignup: env.ALLOW_SIGNUP, secureCookies: env.NODE_ENV === 'production' });
+  await app.register(accountRoutes, { prefix: '/account', db });
   await app.register(financeRoutes, { prefix: '/finance', db });
+  await app.register(goalRoutes, { prefix: '/goals', db });
   await app.register(simulatorRoutes, { prefix: '/simulator' });
   await app.register(integrationRoutes, {
     prefix: '/integrations',
     db,
     sync: { encryptionKey: env.ENCRYPTION_KEY, timeZone: env.TZ, dataDir: env.DATA_DIR },
+    minSyncIntervalMs: env.GARMIN_MIN_SYNC_HOURS * 3600_000,
+    envKey: envGarminKey(env),
   });
   await app.register(trainingRoutes, { prefix: '/training', db });
 

@@ -13,10 +13,20 @@ const TOKEN_PATH = '/personalapitoken-service/personal-api/personal-api-key/toke
 const SAFETY_MARGIN_MS = 5 * 60 * 1000;
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
 
+/** Retry-After as delay-seconds or HTTP date (RFC 9110). */
+export function parseRetryAfter(value: string | null, now: number): number | undefined {
+  if (!value) return undefined;
+  if (/^\d+$/.test(value.trim())) return Number(value) * 1000;
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? undefined : Math.max(0, at - now);
+}
+
 export class GarminError extends Error {
   constructor(
     message: string,
     readonly status?: number,
+    /** For 429: how long Garmin asks us to wait (Retry-After), when it says so. */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = 'GarminError';
@@ -81,18 +91,18 @@ export class GarminPersonalClient {
     return value;
   }
 
-  private async request(path: string, query: Query = {}): Promise<Response> {
+  private async request(path: string, query: Query = {}, accept = 'application/json'): Promise<Response> {
     const url = new URL(this.baseUrl + path);
     for (const [k, v] of Object.entries(query)) if (v !== undefined) url.searchParams.set(k, String(v));
 
     for (let attempt = 0; attempt < 2; attempt++) {
       const token = await this.getAccessToken();
-      const res = await this.fetchImpl(url, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+      const res = await this.fetchImpl(url, { headers: { Authorization: `Bearer ${token}`, Accept: accept } });
       if (res.status === 401 && attempt === 0) {
         this.token = null;
         continue;
       }
-      if (res.status === 429) throw new GarminError('Rate limited by Garmin', 429);
+      if (res.status === 429) throw new GarminError('Rate limited by Garmin', 429, parseRetryAfter(res.headers.get('retry-after'), this.now()));
       if (!res.ok) throw new GarminError(`GET ${path} failed (${res.status})`, res.status);
       return res;
     }
@@ -115,7 +125,8 @@ export class GarminPersonalClient {
 
   /** Original activity file (ZIP containing the .FIT). */
   async downloadActivity(activityId: string | number): Promise<Uint8Array> {
-    const res = await this.request(`/download-service/files/activity/${activityId}`);
+    // Binary endpoint: Garmin answers 406 to Accept: application/json.
+    const res = await this.request(`/download-service/files/activity/${activityId}`, {}, '*/*');
     return new Uint8Array(await res.arrayBuffer());
   }
 }

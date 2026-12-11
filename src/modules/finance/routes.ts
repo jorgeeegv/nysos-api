@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../db/client.js';
-import { accounts, categories, transactions } from '../../db/schema/index.js';
+import { accounts, budgets, categories, transactions } from '../../db/schema/index.js';
 
 const Currency = z.string().length(3).toUpperCase().default('EUR');
 const Month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'YYYY-MM');
@@ -61,6 +61,14 @@ const MonthlySummary = z.object({
   byCategory: z.array(z.object({ categoryId: z.uuid().nullable(), expenseCents: z.number() })),
 });
 
+const Cents = z.number().int().min(0).max(1e12);
+const BudgetIn = z
+  .object({ monthlyIncomeCents: Cents, spendLimitCents: Cents, savingsTargetCents: Cents })
+  .refine((b) => b.spendLimitCents + b.savingsTargetCents <= b.monthlyIncomeCents, {
+    message: 'spendLimitCents + savingsTargetCents must not exceed monthlyIncomeCents',
+  });
+const Budget = z.object({ monthlyIncomeCents: z.number(), spendLimitCents: z.number(), savingsTargetCents: z.number(), updatedAt: z.string() });
+
 function monthRange(month: string) {
   const [y, m] = month.split('-').map(Number) as [number, number];
   const start = `${month}-01`;
@@ -85,6 +93,21 @@ export const financeRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db
   app.post('/categories', { schema: { tags: ['finance'], body: CategoryIn, response: { 201: Category } } }, async (req, reply) => {
     const [row] = await db.insert(categories).values({ ...req.body, userId: req.user.sub }).returning();
     return reply.code(201).send(row!);
+  });
+
+  /** Presupuesto mensual: null hasta que el usuario lo configura. */
+  app.get('/budget', { schema: { tags: ['finance'], response: { 200: Budget.nullable() } } }, async (req) => {
+    const [row] = await db.select().from(budgets).where(eq(budgets.userId, req.user.sub));
+    return row ? { ...row, updatedAt: row.updatedAt.toISOString() } : null;
+  });
+  app.put('/budget', { schema: { tags: ['finance'], body: BudgetIn, response: { 200: Budget } } }, async (req) => {
+    const values = { ...req.body, updatedAt: new Date() };
+    const [row] = await db
+      .insert(budgets)
+      .values({ ...values, userId: req.user.sub })
+      .onConflictDoUpdate({ target: budgets.userId, set: values })
+      .returning();
+    return { ...row!, updatedAt: row!.updatedAt.toISOString() };
   });
 
   app.get(
