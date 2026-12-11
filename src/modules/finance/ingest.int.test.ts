@@ -135,6 +135,8 @@ describe.skipIf(!url)('webhook de ingesta y avisos de finanzas', () => {
   it('un ingreso por notificación es ingreso', async () => {
     const res = await ingest({ text: 'Has recibido una transferencia de 1.850,00 € de ACME SL' });
     expect(res.json()).toMatchObject({ kind: 'income', amountCents: 185000 });
+    // El aviso sale en segundo plano: esperarlo para que no caiga en el test siguiente.
+    await vi.waitFor(() => expect(titles()).toEqual([expect.stringContaining('+1850,00')]));
   });
 
   it('revisar: PATCH confirma y valida que la cuenta sea del usuario', async () => {
