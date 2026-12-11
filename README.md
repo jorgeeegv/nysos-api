@@ -29,7 +29,7 @@ src/
   db/schema/                 core, training, finance
   modules/
     auth/                    Argon2id + JWT 15 min + refresh opaco con rotación y detección de reutilización
-    finance/                 cuentas, categorías, movimientos, resumen mensual
+    finance/                 cuentas, categorías, movimientos, resumen mensual, webhook de Atajos y avisos push
     simulator/               motor de reparto (función pura) + endpoint
     integrations/garmin/     cliente Garmin Personal API (mismos endpoints que el cliente oficial de Garmin), mappers y sync
     training/                lectura de salud diaria y actividades
@@ -87,3 +87,21 @@ En CI solo se usan valores ficticios de test.
 Datos: resumen diario (pasos, FC en reposo, estrés, Body Battery, calorías, minutos de intensidad, SpO2, respiración),
 sueño (duración y puntuación), HRV nocturna y actividades, más el fichero original (ZIP con el .FIT) en `DATA_DIR`.
 Cada fila guarda el JSON original de Garmin en `raw` por si hay que remapear campos.
+
+## Finanzas: Atajos de iOS y avisos
+
+Los movimientos pueden entrar solos desde el iPhone con un Atajo que llama a `POST /finance/ingest`
+(token propio `nyf_…`, no la sesión). Entran como **pendientes** para revisarlos en la app.
+
+1. En la PWA, Ajustes → Finanzas → «Crear token» (se muestra una vez; elige la cuenta por defecto).
+2. En Atajos → Automatización, crea una con uno de estos disparadores y la acción «Obtener contenido de URL»
+   (POST, JSON, cabecera `Authorization: Bearer nyf_…`):
+   - **Transacción** (Cartera, iOS 17+): `{"amount": Importe, "merchant": Comercio, "card": Tarjeta o pase}`.
+   - **Notificación** (apps CaixaBank / Cobee): `{"text": Cuerpo de la notificación, "account": "Cobee"}`.
+   Activa «Ejecutar inmediatamente».
+3. Campos opcionales: `kind` (`income`/`expense`), `account` (nombre de la cuenta), `date` (`YYYY-MM-DD`).
+
+Si el mismo pago llega por los dos disparadores en menos de 15 min (mismo importe, tipo y día) se guarda una vez.
+Con VAPID configurado, cada movimiento que entra solo manda un aviso push que abre `/finanzas?revisar=<id>`,
+y al llegar al 80 % y al superar el tope de gasto del presupuesto se avisa una vez por mes y nivel.
+Ambos avisos se pueden apagar en `PUT /finance/notifications`.

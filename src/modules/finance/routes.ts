@@ -2,7 +2,9 @@ import { z } from 'zod';
 import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../db/client.js';
-import { accounts, budgets, categories, transactions } from '../../db/schema/index.js';
+import { accounts, budgets, categories, financeIngestTokens, financeNotifySettings, transactions } from '../../db/schema/index.js';
+import { hashToken, newIngestToken } from './ingest.js';
+import { afterTransactionInBackground, getNotifySettings, type Notifier } from './notify.js';
 
 const Currency = z.string().length(3).toUpperCase().default('EUR');
 const Month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'YYYY-MM');
@@ -50,7 +52,26 @@ const Transaction = z.object({
   categoryId: z.uuid().nullable(),
   note: z.string().nullable(),
   tags: z.array(z.string()),
+  status: z.enum(['confirmed', 'pending']),
+  source: z.enum(['manual', 'shortcut']),
+  merchant: z.string().nullable(),
 });
+
+/** Revisión de un movimiento (sobre todo los que entran solos): todos los campos son opcionales. */
+const TransactionPatch = z.object({
+  kind: z.enum(['income', 'expense']).optional(),
+  amountCents: z.number().int().positive().optional(),
+  occurredOn: IsoDate.optional(),
+  accountId: z.uuid().optional(),
+  categoryId: z.uuid().nullable().optional(),
+  note: z.string().max(500).nullable().optional(),
+  merchant: z.string().max(120).nullable().optional(),
+  tags: z.array(z.string().max(40)).max(20).optional(),
+  status: z.enum(['confirmed', 'pending']).optional(),
+});
+
+const NotifySettings = z.object({ newTransactions: z.boolean(), budget: z.boolean() });
+const IngestTokenInfo = z.object({ configured: z.boolean(), defaultAccountId: z.uuid().nullable(), createdAt: z.string().nullable(), lastUsedAt: z.string().nullable() });
 
 const MonthlySummary = z.object({
   month: z.string(),
@@ -76,7 +97,7 @@ function monthRange(month: string) {
   return { start, next };
 }
 
-export const financeRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db }) => {
+export const financeRoutes: FastifyPluginAsyncZod<{ db: Db; notifier: Notifier }> = async (app, { db, notifier }) => {
   app.addHook('onRequest', app.authenticate);
 
   app.get('/accounts', { schema: { tags: ['finance'], response: { 200: z.array(Account) } } }, async (req) =>
@@ -124,10 +145,112 @@ export const financeRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db
   );
   app.post('/transactions', { schema: { tags: ['finance'], body: TransactionIn, response: { 201: Transaction } } }, async (req, reply) => {
     const [row] = await db.insert(transactions).values({ ...req.body, userId: req.user.sub }).returning();
+    // Creado a mano: sin aviso de «nuevo movimiento», pero sí cuenta para el aviso de presupuesto.
+    afterTransactionInBackground(notifier, row!, { announce: false });
     return reply.code(201).send(row!);
   });
+
+  /** Movimientos que entraron solos y faltan por revisar, de cualquier mes. */
+  app.get('/transactions/pending', { schema: { tags: ['finance'], response: { 200: z.array(Transaction) } } }, async (req) =>
+    db
+      .select()
+      .from(transactions)
+      .where(and(eq(transactions.userId, req.user.sub), eq(transactions.status, 'pending')))
+      .orderBy(desc(transactions.occurredOn), desc(transactions.createdAt)),
+  );
+
+  app.patch(
+    '/transactions/:id',
+    { schema: { tags: ['finance'], params: z.object({ id: z.uuid() }), body: TransactionPatch, response: { 200: Transaction, 404: z.object({ error: z.string() }), 422: z.object({ error: z.string() }) } } },
+    async (req, reply) => {
+      const userId = req.user.sub;
+      const { accountId, categoryId } = req.body;
+      const where = and(eq(transactions.id, req.params.id), eq(transactions.userId, userId));
+      const [current] = await db.select().from(transactions).where(where);
+      if (!current) return reply.code(404).send({ error: 'Movimiento no encontrado.' });
+      if (current.kind === 'transfer' && req.body.kind) return reply.code(422).send({ error: 'Una transferencia no puede pasar a gasto o ingreso.' });
+      // Cuenta y categoría tienen que ser del usuario (las FK solo garantizan que existen).
+      if (accountId) {
+        const [a] = await db.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.id, accountId), eq(accounts.userId, userId)));
+        if (!a) return reply.code(404).send({ error: 'Cuenta no encontrada.' });
+      }
+      if (categoryId) {
+        const [c] = await db.select({ id: categories.id }).from(categories).where(and(eq(categories.id, categoryId), eq(categories.userId, userId)));
+        if (!c) return reply.code(404).send({ error: 'Categoría no encontrada.' });
+      }
+      const set = Object.fromEntries(Object.entries(req.body).filter(([, v]) => v !== undefined));
+      const [row] = Object.keys(set).length ? await db.update(transactions).set(set).where(where).returning() : [current];
+      if (!row) return reply.code(404).send({ error: 'Movimiento no encontrado.' });
+      if (req.body.amountCents !== undefined || req.body.kind !== undefined || req.body.occurredOn !== undefined) {
+        afterTransactionInBackground(notifier, row, { announce: false });
+      }
+      return row;
+    },
+  );
   app.delete('/transactions/:id', { schema: { tags: ['finance'], params: z.object({ id: z.uuid() }) } }, async (req, reply) => {
     await db.delete(transactions).where(and(eq(transactions.id, req.params.id), eq(transactions.userId, req.user.sub)));
+    return reply.code(204).send();
+  });
+
+  /** Preferencias de avisos push de finanzas. */
+  app.get('/notifications', { schema: { tags: ['finance'], response: { 200: NotifySettings } } }, async (req) => {
+    const s = await getNotifySettings(db, req.user.sub);
+    return { newTransactions: s.newTransactions, budget: s.budget };
+  });
+  app.put('/notifications', { schema: { tags: ['finance'], body: NotifySettings, response: { 200: NotifySettings } } }, async (req) => {
+    await db.insert(financeNotifySettings).values({ userId: req.user.sub, ...req.body }).onConflictDoUpdate({ target: financeNotifySettings.userId, set: req.body });
+    return req.body;
+  });
+
+  /** Token del webhook para Atajos de iOS. */
+  const tokenInfo = async (userId: string) => {
+    const [t] = await db.select().from(financeIngestTokens).where(eq(financeIngestTokens.userId, userId));
+    return {
+      configured: !!t,
+      defaultAccountId: t?.defaultAccountId ?? null,
+      createdAt: t?.createdAt.toISOString() ?? null,
+      lastUsedAt: t?.lastUsedAt?.toISOString() ?? null,
+    };
+  };
+  app.get('/ingest-token', { schema: { tags: ['finance'], response: { 200: IngestTokenInfo } } }, async (req) => tokenInfo(req.user.sub));
+  /** Crea o rota el token (el anterior deja de valer). El valor solo se devuelve aquí, una vez. */
+  app.post(
+    '/ingest-token',
+    {
+      config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
+      schema: { tags: ['finance'], body: z.object({ defaultAccountId: z.uuid().nullable().default(null) }), response: { 200: IngestTokenInfo.extend({ token: z.string() }), 404: z.object({ error: z.string() }) } },
+    },
+    async (req, reply) => {
+      const userId = req.user.sub;
+      const { defaultAccountId } = req.body;
+      if (defaultAccountId) {
+        const [a] = await db.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.id, defaultAccountId), eq(accounts.userId, userId)));
+        if (!a) return reply.code(404).send({ error: 'Cuenta no encontrada.' });
+      }
+      const token = newIngestToken();
+      const values = { tokenHash: hashToken(token), defaultAccountId, createdAt: new Date(), lastUsedAt: null };
+      await db.insert(financeIngestTokens).values({ userId, ...values }).onConflictDoUpdate({ target: financeIngestTokens.userId, set: values });
+      return { token, ...(await tokenInfo(userId)) };
+    },
+  );
+  /** Cambia la cuenta por defecto sin rotar el token. */
+  app.patch(
+    '/ingest-token',
+    { schema: { tags: ['finance'], body: z.object({ defaultAccountId: z.uuid().nullable() }), response: { 200: IngestTokenInfo, 404: z.object({ error: z.string() }) } } },
+    async (req, reply) => {
+      const userId = req.user.sub;
+      const { defaultAccountId } = req.body;
+      if (defaultAccountId) {
+        const [a] = await db.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.id, defaultAccountId), eq(accounts.userId, userId)));
+        if (!a) return reply.code(404).send({ error: 'Cuenta no encontrada.' });
+      }
+      const [t] = await db.update(financeIngestTokens).set({ defaultAccountId }).where(eq(financeIngestTokens.userId, userId)).returning();
+      if (!t) return reply.code(404).send({ error: 'Primero crea el token.' });
+      return tokenInfo(userId);
+    },
+  );
+  app.delete('/ingest-token', { schema: { tags: ['finance'] } }, async (req, reply) => {
+    await db.delete(financeIngestTokens).where(eq(financeIngestTokens.userId, req.user.sub));
     return reply.code(204).send();
   });
 
