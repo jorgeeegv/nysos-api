@@ -32,6 +32,10 @@ export async function buildServer(env: Env, db: Db) {
   await app.register(cors, { origin: env.APP_ORIGIN, credentials: true });
   await app.register(cookie);
   await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
+  // Datos privados por usuario: ninguna CDN ni proxy intermedio (p. ej. AWS Amplify/CloudFront) debe cachearlos.
+  app.addHook('onSend', async (_req, reply) => {
+    if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
+  });
   await app.register(swagger, {
     openapi: { openapi: '3.1.0', info: { title: "NySo's API", version: '0.1.0' } },
     transform: jsonSchemaTransform,
