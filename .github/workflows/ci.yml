@@ -80,7 +80,7 @@ jobs:
       id-token: write # OIDC con Doppler: ningún token estático en GitHub
     steps:
       # Doppler: OIDC si hay Service Identity (planes Team/Enterprise); si no, service token de solo lectura de la config ci.
-      - uses: dopplerhq/secrets-fetch-action@v1.3.0
+      - uses: dopplerhq/secrets-fetch-action@v2.0.1
         id: doppler_oidc
         if: vars.DOPPLER_SERVICE_IDENTITY_ID != ''
         with:
@@ -88,7 +88,7 @@ jobs:
           doppler-identity-id: ${{ vars.DOPPLER_SERVICE_IDENTITY_ID }}
           doppler-project: nysos
           doppler-config: ci
-      - uses: dopplerhq/secrets-fetch-action@v1.3.0
+      - uses: dopplerhq/secrets-fetch-action@v2.0.1
         id: doppler_token
         if: vars.DOPPLER_SERVICE_IDENTITY_ID == ''
         with:
@@ -104,7 +104,7 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" "/opt/nysos/scripts/deploy.sh api=$TAG"
+          ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" "/opt/nysos/scripts/deploy.sh api=$TAG"
       - name: Limpiar clave
         if: always()
         run: rm -f ~/.ssh/id_deploy
