@@ -3745,6 +3745,54 @@
                           "number",
                           "null"
                         ]
+                      },
+                      "sleepDeepSeconds": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "sleepLightSeconds": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "sleepRemSeconds": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "sleepAwakeSeconds": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "sleepStart": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "sleepEnd": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "sleepQualifier": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "stepGoal": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
                       }
                     },
                     "required": [
@@ -3760,7 +3808,15 @@
                       "spo2Avg",
                       "hrvLastNightAvg",
                       "caloriesTotal",
-                      "intensityMinutes"
+                      "intensityMinutes",
+                      "sleepDeepSeconds",
+                      "sleepLightSeconds",
+                      "sleepRemSeconds",
+                      "sleepAwakeSeconds",
+                      "sleepStart",
+                      "sleepEnd",
+                      "sleepQualifier",
+                      "stepGoal"
                     ],
                     "additionalProperties": false
                   }
