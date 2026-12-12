@@ -113,7 +113,7 @@ describe.skipIf(!url)('alta restringida a OWNER_EMAIL y solicitudes de acceso', 
     const anaAuth = { authorization: `Bearer ${login.json<{ accessToken: string }>().accessToken}` };
     expect((await app.inject({ method: 'GET', url: '/account/access-requests', headers: anaAuth })).statusCode).toBe(403);
     expect((await app.inject({ method: 'GET', url: '/account/', headers: anaAuth })).json()).toMatchObject({ isAdmin: false, hasPassword: true });
-    // Ni haciéndose con el email del administrador.
+    // Ni haciéndose con el email del administrador (solo podría el primer usuario de la instalación).
     const steal = await app.inject({ method: 'PATCH', url: '/account/', headers: anaAuth, payload: { email: owner, currentPassword: 'contraseña-de-ana' } });
     expect(steal.statusCode).toBe(409);
     expect((await app.inject({ method: 'GET', url: '/account/access-requests' })).statusCode).toBe(401);

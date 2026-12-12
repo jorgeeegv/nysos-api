@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, asc, eq, ne } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../db/client.js';
 import { themePreference, users } from '../../db/schema/index.js';
@@ -81,8 +81,13 @@ export const accountRoutes: FastifyPluginAsyncZod<{ db: Db; access: AccessContro
             throw err;
           }
           const [taken] = await db.select({ id: users.id }).from(users).where(and(eq(users.email, nextEmail), ne(users.id, req.user.sub)));
-          // Nadie puede hacerse administrador cambiándose el email al de OWNER_EMAIL.
-          if (taken || access.isOwnerEmail(nextEmail)) return reply.code(409).send({ error: 'email_taken' });
+          if (taken) return reply.code(409).send({ error: 'email_taken' });
+          // Nadie puede hacerse administrador cambiándose el email al de OWNER_EMAIL, salvo el primer usuario de la
+          // instalación (el dueño cuya cuenta es anterior a configurar OWNER_EMAIL).
+          if (access.isOwnerEmail(nextEmail)) {
+            const [first] = await db.select({ id: users.id }).from(users).orderBy(asc(users.createdAt)).limit(1);
+            if (first?.id !== req.user.sub) return reply.code(409).send({ error: 'email_taken' });
+          }
           patch.email = nextEmail;
         }
       }
