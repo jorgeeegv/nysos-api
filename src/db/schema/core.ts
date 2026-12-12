@@ -42,6 +42,24 @@ export const passkeys = pgTable('passkeys', {
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
+export const identityProvider = pgEnum('identity_provider', ['google']);
+
+/** Cuentas externas (OpenID Connect) vinculadas a un usuario. `subject` es el `sub` estable del proveedor, nunca el email. */
+export const userIdentities = pgTable(
+  'user_identities',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    provider: identityProvider().notNull(),
+    subject: text().notNull(),
+    /** Email de la cuenta externa en el último inicio de sesión (solo para mostrarlo en Ajustes). */
+    email: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    lastLoginAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [uniqueIndex('user_identities_provider_subject_idx').on(t.provider, t.subject), uniqueIndex('user_identities_user_provider_idx').on(t.userId, t.provider)],
+);
+
 export const integrationProvider = pgEnum('integration_provider', ['garmin']);
 
 export const integrations = pgTable(

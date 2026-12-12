@@ -27,6 +27,13 @@ const EnvSchema = z.object({
   VAPID_PRIVATE_KEY: emptyAsUndefined(z.string().min(20).optional()),
   /** mailto: o https: de contacto. Apple rechaza localhost; por defecto APP_ORIGIN. */
   VAPID_SUBJECT: emptyAsUndefined(z.string().regex(/^(mailto:|https:)/).optional()),
+  /**
+   * Inicio de sesión con Google (OpenID Connect). Sin ID y secreto el botón no aparece.
+   * Cliente OAuth "Aplicación web" en Google Cloud Console; redirect por defecto: APP_ORIGIN/api/auth/google/callback.
+   */
+  GOOGLE_CLIENT_ID: emptyAsUndefined(z.string().regex(/\.apps\.googleusercontent\.com$/, 'GOOGLE_CLIENT_ID must end with .apps.googleusercontent.com').optional()),
+  GOOGLE_CLIENT_SECRET: emptyAsUndefined(z.string().min(10).optional()),
+  GOOGLE_REDIRECT_URI: emptyAsUndefined(z.url().optional()),
   ALLOW_SIGNUP: z
     .enum(['true', 'false'])
     .default('false')
@@ -49,4 +56,11 @@ export function vapidFromEnv(env: Env): { subject: string; publicKey: string; pr
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return null;
   const subject = env.VAPID_SUBJECT ?? (env.APP_ORIGIN.startsWith('https:') ? env.APP_ORIGIN : 'mailto:admin@example.com');
   return { subject, publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY };
+}
+
+/** Configuración de Google, o null si falta el ID o el secreto. */
+export function googleFromEnv(env: Env): { clientId: string; clientSecret: string; redirectUri: string } | null {
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return null;
+  const redirectUri = env.GOOGLE_REDIRECT_URI ?? new URL('/api/auth/google/callback', env.APP_ORIGIN).href;
+  return { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET, redirectUri };
 }
