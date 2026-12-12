@@ -1,9 +1,10 @@
 import { z } from 'zod';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, asc, eq, ne } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../db/client.js';
 import { themePreference, users } from '../../db/schema/index.js';
 import { REFRESH_COOKIE } from '../auth/routes.js';
+import type { AccessControl } from '../access/service.js';
 import { AuthError, changePassword, familyOfToken, listSessions, revokeFamily, revokeOtherFamilies, verifyCredentials } from '../auth/service.js';
 
 const Theme = z.enum(themePreference.enumValues);
@@ -13,6 +14,10 @@ const Profile = z.object({
   displayName: z.string().nullable(),
   theme: Theme,
   createdAt: z.string(),
+  /** Administrador (OWNER_EMAIL): ve y decide las solicitudes de acceso. */
+  isAdmin: z.boolean(),
+  /** false si solo entra con Google (puede poner contraseña sin la actual). */
+  hasPassword: z.boolean(),
 });
 const ProfilePatch = z
   .object({
@@ -26,14 +31,24 @@ const ProfilePatch = z
 const Session = z.object({ id: z.uuid(), createdAt: z.string(), lastUsedAt: z.string(), userAgent: z.string().nullable(), current: z.boolean() });
 const Err = z.object({ error: z.string() });
 
-const profileColumns = { id: users.id, email: users.email, displayName: users.displayName, theme: users.theme, createdAt: users.createdAt };
-const toProfile = (u: { id: string; email: string; displayName: string | null; theme: z.infer<typeof Theme>; createdAt: Date }) => ({
-  ...u,
-  createdAt: u.createdAt.toISOString(),
-});
+const profileColumns = {
+  id: users.id,
+  email: users.email,
+  displayName: users.displayName,
+  theme: users.theme,
+  createdAt: users.createdAt,
+  passwordHash: users.passwordHash,
+};
 
 /** Ajustes de la cuenta: perfil, preferencias, contraseña y sesiones abiertas. */
-export const accountRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db }) => {
+export const accountRoutes: FastifyPluginAsyncZod<{ db: Db; access: AccessControl }> = async (app, { db, access }) => {
+  const toProfile = ({ passwordHash, ...u }: { id: string; email: string; displayName: string | null; theme: z.infer<typeof Theme>; createdAt: Date; passwordHash: string | null }) => ({
+    ...u,
+    createdAt: u.createdAt.toISOString(),
+    isAdmin: access.isOwnerEmail(u.email),
+    hasPassword: passwordHash !== null,
+  });
+
   app.addHook('onRequest', app.authenticate);
 
   app.get('/', { schema: { tags: ['account'], response: { 200: Profile, 401: Err } } }, async (req, reply) => {
@@ -67,6 +82,12 @@ export const accountRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db
           }
           const [taken] = await db.select({ id: users.id }).from(users).where(and(eq(users.email, nextEmail), ne(users.id, req.user.sub)));
           if (taken) return reply.code(409).send({ error: 'email_taken' });
+          // Nadie puede hacerse administrador cambiándose el email al de OWNER_EMAIL, salvo el primer usuario de la
+          // instalación (el dueño cuya cuenta es anterior a configurar OWNER_EMAIL).
+          if (access.isOwnerEmail(nextEmail)) {
+            const [first] = await db.select({ id: users.id }).from(users).orderBy(asc(users.createdAt)).limit(1);
+            if (first?.id !== req.user.sub) return reply.code(409).send({ error: 'email_taken' });
+          }
           patch.email = nextEmail;
         }
       }

@@ -111,6 +111,8 @@ export async function listSessions(db: Db, userId: string, now: Date = new Date(
 
 export async function changePassword(db: Db, userId: string, current: string, next: string) {
   const [user] = await db.select().from(users).where(eq(users.id, userId));
-  if (!user || !(await argon2.verify(user.passwordHash, current).catch(() => false))) throw new AuthError('invalid_credentials');
+  if (!user) throw new AuthError('invalid_credentials');
+  // Quien solo entra con Google (sin contraseña) puede poner una primera contraseña sin la actual.
+  if (user.passwordHash && !(await argon2.verify(user.passwordHash, current).catch(() => false))) throw new AuthError('invalid_credentials');
   await db.update(users).set({ passwordHash: await hashPassword(next), updatedAt: new Date() }).where(eq(users.id, userId));
 }

@@ -5,7 +5,8 @@ export const themePreference = pgEnum('theme_preference', ['system', 'light', 'd
 export const users = pgTable('users', {
   id: uuid().primaryKey().defaultRandom(),
   email: text().notNull().unique(),
-  passwordHash: text().notNull(),
+  /** null: usuario que solo entra con Google (aprobado desde una solicitud de acceso). */
+  passwordHash: text(),
   displayName: text(),
   theme: themePreference().notNull().default('system'),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -58,6 +59,34 @@ export const userIdentities = pgTable(
     lastLoginAt: timestamp({ withTimezone: true }),
   },
   (t) => [uniqueIndex('user_identities_provider_subject_idx').on(t.provider, t.subject), uniqueIndex('user_identities_user_provider_idx').on(t.userId, t.provider)],
+);
+
+export const accessRequestStatus = pgEnum('access_request_status', ['pending', 'approved', 'rejected']);
+export const accessRequestMethod = pgEnum('access_request_method', ['google', 'password']);
+
+/**
+ * Intentos de entrar de quien no tiene usuario. Solo el administrador (OWNER_EMAIL) los aprueba desde Ajustes.
+ * `key` deduplica: `google:<sub>` o `password:<email>`; repetir el intento solo actualiza la fila.
+ */
+export const accessRequests = pgTable(
+  'access_requests',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    key: text().notNull(),
+    method: accessRequestMethod().notNull(),
+    email: text().notNull(),
+    /** `sub` de Google (método google). */
+    subject: text(),
+    /** Contraseña elegida al pedir acceso (método password), ya con argon2id. */
+    passwordHash: text(),
+    userAgent: text(),
+    status: accessRequestStatus().notNull().default('pending'),
+    attempts: integer().notNull().default(1),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    lastAttemptAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    decidedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [uniqueIndex('access_requests_key_idx').on(t.key), index('access_requests_status_idx').on(t.status)],
 );
 
 export const integrationProvider = pgEnum('integration_provider', ['garmin']);

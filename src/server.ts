@@ -15,6 +15,8 @@ import { authRoutes, REFRESH_COOKIE } from './modules/auth/routes.js';
 import { googleAuthRoutes } from './modules/auth/google/routes.js';
 import { googleProvider, type OidcProvider } from './modules/auth/google/provider.js';
 import { accountRoutes } from './modules/account/routes.js';
+import { accessControl } from './modules/access/service.js';
+import { accessRequestRoutes } from './modules/access/routes.js';
 import { financeRoutes } from './modules/finance/routes.js';
 import { financeIngestRoutes } from './modules/finance/ingest.js';
 import { goalRoutes } from './modules/goals/routes.js';
@@ -54,7 +56,9 @@ export async function buildServer(env: Env, db: Db, deps: { googleProvider?: Oid
     return { status: 'ok' };
   });
 
-  await app.register(authRoutes, { prefix: '/auth', db, allowSignup: env.ALLOW_SIGNUP, secureCookies: env.NODE_ENV === 'production' });
+  const vapid = vapidFromEnv(env);
+  const access = accessControl(db, { ownerEmail: env.OWNER_EMAIL, vapid, appOrigin: env.APP_ORIGIN, log: app.log });
+  await app.register(authRoutes, { prefix: '/auth', db, allowSignup: env.ALLOW_SIGNUP, secureCookies: env.NODE_ENV === 'production', access });
   const google = googleFromEnv(env);
   app.get('/auth/providers', { schema: { tags: ['auth'], response: { 200: z.object({ google: z.boolean() }) } } }, async () => ({ google: !!google }));
   if (google) {
@@ -67,10 +71,11 @@ export async function buildServer(env: Env, db: Db, deps: { googleProvider?: Oid
       encryptionKey: env.ENCRYPTION_KEY,
       secureCookies: env.NODE_ENV === 'production',
       refreshCookie: REFRESH_COOKIE,
+      access,
     });
   }
-  await app.register(accountRoutes, { prefix: '/account', db });
-  const vapid = vapidFromEnv(env);
+  await app.register(accountRoutes, { prefix: '/account', db, access });
+  await app.register(accessRequestRoutes, { prefix: '/account/access-requests', db, access });
   const notifier = { db, vapid, appOrigin: env.APP_ORIGIN, log: app.log };
   await app.register(financeRoutes, { prefix: '/finance', db, notifier });
   // Fuera del hook de sesión: lo llaman los Atajos de iOS con su propio token.

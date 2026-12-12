@@ -147,7 +147,7 @@ describe.skipIf(!url)('inicio de sesión con Google', () => {
     const { flow, state } = await start(linkUrl.replace('/api/auth/google/start', ''));
     google.codes.set('c-link', { sub: `work-${stamp}`, email: `jorge@empresa-${stamp}.test`, email_verified: false });
     const linked = await callback(flow!.value, { code: 'c-link', state });
-    expect(linked.headers.location).toBe('https://nysos.test/ajustes?google=linked');
+    expect(linked.headers.location).toBe('https://nysos.test/cuenta?google=linked');
     expect(linked.cookies.find((c) => c.name === 'nysos_rt')).toBeUndefined();
 
     // Con la cuenta vinculada se entra aunque Google no sea autoritativo para su email.
@@ -167,7 +167,7 @@ describe.skipIf(!url)('inicio de sesión con Google', () => {
 
   it('un ticket de vinculación caducado o manipulado vuelve a Ajustes con error', async () => {
     const res = await app.inject({ method: 'GET', url: '/auth/google/start?ticket=basura', headers: headers() });
-    expect(res.headers.location).toBe('https://nysos.test/ajustes?google=expired');
+    expect(res.headers.location).toBe('https://nysos.test/cuenta?google=expired');
   });
 
   it('sin GOOGLE_CLIENT_ID el proveedor no se anuncia ni hay rutas', async () => {
