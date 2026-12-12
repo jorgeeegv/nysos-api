@@ -34,6 +34,11 @@ const EnvSchema = z.object({
   GOOGLE_CLIENT_ID: emptyAsUndefined(z.string().regex(/\.apps\.googleusercontent\.com$/, 'GOOGLE_CLIENT_ID must end with .apps.googleusercontent.com').optional()),
   GOOGLE_CLIENT_SECRET: emptyAsUndefined(z.string().min(10).optional()),
   GOOGLE_REDIRECT_URI: emptyAsUndefined(z.url().optional()),
+  /**
+   * Email del administrador. Si existe, solo ese email puede crear usuario (registro o Google) y el resto de
+   * intentos quedan como solicitudes de acceso que aprueba él en Ajustes. Sin él rige ALLOW_SIGNUP (solo desarrollo).
+   */
+  OWNER_EMAIL: emptyAsUndefined(z.email().transform((v) => v.toLowerCase()).optional()),
   ALLOW_SIGNUP: z
     .enum(['true', 'false'])
     .default('false')

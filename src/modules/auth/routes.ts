@@ -4,6 +4,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyReply } from 'fastify';
 import type { Db } from '../../db/client.js';
 import { users } from '../../db/schema/index.js';
+import type { AccessControl } from '../access/service.js';
 import { AuthError, hashPassword, issueRefreshToken, revokeFamilyByToken, rotateRefreshToken, verifyCredentials } from './service.js';
 
 export const REFRESH_COOKIE = 'nysos_rt';
@@ -13,7 +14,7 @@ const Credentials = z.object({ email: z.email(), password: z.string().min(12).ma
 const LoginBody = z.object({ email: z.string().min(1).max(320), password: z.string().min(1).max(256) });
 const TokenResponse = z.object({ accessToken: z.string() });
 
-export const authRoutes: FastifyPluginAsyncZod<{ db: Db; allowSignup: boolean; secureCookies: boolean }> = async (app, opts) => {
+export const authRoutes: FastifyPluginAsyncZod<{ db: Db; allowSignup: boolean; secureCookies: boolean; access: AccessControl }> = async (app, opts) => {
   const { db } = opts;
 
   const setRefreshCookie = (reply: FastifyReply, token: string, expires: Date) =>
@@ -25,17 +26,36 @@ export const authRoutes: FastifyPluginAsyncZod<{ db: Db; allowSignup: boolean; s
       expires,
     });
 
+  /**
+   * Alta. Con OWNER_EMAIL solo ese email crea usuario; cualquier otro queda como solicitud de acceso (202) que el
+   * administrador aprueba en Ajustes. Sin OWNER_EMAIL (desarrollo): ALLOW_SIGNUP y solo el primer usuario.
+   */
   app.post(
     '/register',
-    { schema: { tags: ['auth'], body: Credentials, response: { 201: TokenResponse, 403: z.object({ error: z.string() }) } } },
+    {
+      config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
+      schema: {
+        tags: ['auth'],
+        body: Credentials,
+        response: { 201: TokenResponse, 202: z.object({ status: z.enum(['pending', 'rejected']) }), 403: z.object({ error: z.string() }) },
+      },
+    },
     async (req, reply) => {
-      const [{ value: existing } = { value: 0 }] = await db.select({ value: count() }).from(users);
-      if (!opts.allowSignup || existing > 0) return reply.code(403).send({ error: 'signup_disabled' });
+      const email = req.body.email.toLowerCase();
+      const { access } = opts;
+      if (access.ownerEmail) {
+        if (!access.isOwnerEmail(email)) {
+          const status = await access.request({ method: 'password', email, passwordHash: await hashPassword(req.body.password), userAgent: req.headers['user-agent'] });
+          return reply.code(202).send({ status });
+        }
+        const [taken] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
+        if (taken) return reply.code(403).send({ error: 'signup_disabled' });
+      } else {
+        const [{ value: existing } = { value: 0 }] = await db.select({ value: count() }).from(users);
+        if (!opts.allowSignup || existing > 0) return reply.code(403).send({ error: 'signup_disabled' });
+      }
 
-      const [user] = await db
-        .insert(users)
-        .values({ email: req.body.email.toLowerCase(), passwordHash: await hashPassword(req.body.password) })
-        .returning();
+      const [user] = await db.insert(users).values({ email, passwordHash: await hashPassword(req.body.password) }).returning();
       const rt = await issueRefreshToken(db, user!.id, { userAgent: req.headers['user-agent'] });
       setRefreshCookie(reply, rt.token, rt.expiresAt);
       return reply.code(201).send({ accessToken: app.jwt.sign({ sub: user!.id }) });
