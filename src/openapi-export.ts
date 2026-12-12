@@ -14,7 +14,10 @@ const env = {
   RP_NAME: "NySo's",
   TZ: 'Europe/Madrid',
   ALLOW_SIGNUP: false,
-      GARMIN_MIN_SYNC_HOURS: 3,
+  GARMIN_MIN_SYNC_HOURS: 3,
+  // Valores ficticios para que las rutas de Google entren en el documento (el discovery es perezoso: no hay red).
+  GOOGLE_CLIENT_ID: 'openapi.apps.googleusercontent.com',
+  GOOGLE_CLIENT_SECRET: 'not-a-secret',
 } satisfies Env;
 
 const app = await buildServer(env, {} as Db);

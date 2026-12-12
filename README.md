@@ -55,6 +55,8 @@ Ningún secreto vive en este repo ni en ficheros `.env`. Todos se gestionan en D
 | `GARMIN_KEY_EXPIRES_ON` | Opcional: caducidad de la clave (`YYYY-MM-DD`), se muestra en la PWA |
 | `GARMIN_USER` | Opcional: login del dueño de la clave; no hace falta si solo hay un usuario |
 | `GARMIN_MIN_SYNC_HOURS` | Horas mínimas entre sincronizaciones con Garmin (por defecto `3`) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Opcional: inicio de sesión con Google (cliente OAuth «Aplicación web»). Sin ellas no aparece el botón |
+| `GOOGLE_REDIRECT_URI` | Opcional: por defecto `APP_ORIGIN/api/auth/google/callback` (debe coincidir con la registrada en Google) |
 | `PORT`, `TZ`, `NODE_ENV` | No secretos, con valor por defecto |
 
 La clave de Garmin se guarda siempre cifrada con AES-256-GCM (`ENCRYPTION_KEY`), venga de Doppler o de la PWA.
