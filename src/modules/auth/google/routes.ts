@@ -67,7 +67,7 @@ export const googleAuthRoutes: FastifyPluginAsyncZod<{
     return url.href;
   };
   const fail = (reply: FastifyReply, mode: Mode, error: GoogleError) =>
-    reply.redirect(mode === 'link' ? appUrl('/ajustes', { google: error }) : appUrl('/', { auth_error: `google_${error}` }), 303);
+    reply.redirect(mode === 'link' ? appUrl('/cuenta', { google: error }) : appUrl('/', { auth_error: `google_${error}` }), 303);
 
   type LoginResult = { userId: string } | { error: GoogleError };
   const replays = new Map<string, { state: string; result: LoginResult; exp: number }>();
@@ -181,7 +181,7 @@ export const googleAuthRoutes: FastifyPluginAsyncZod<{
 
       const replay = replays.get(sha256(code));
       if (replay && replay.exp > Date.now() && replay.state === flow.state) {
-        if (flow.mode === 'link') return reply.redirect(appUrl('/ajustes', { google: 'linked' }), 303);
+        if (flow.mode === 'link') return reply.redirect(appUrl('/cuenta', { google: 'linked' }), 303);
         return 'userId' in replay.result ? startSession(req, reply, replay.result.userId) : fail(reply, 'login', replay.result.error);
       }
 
@@ -200,7 +200,7 @@ export const googleAuthRoutes: FastifyPluginAsyncZod<{
         const error = await linkIdentity(flow.userId, claims);
         if (error) return fail(reply, 'link', error);
         remember(code, flow.state, { userId: flow.userId });
-        return reply.redirect(appUrl('/ajustes', { google: 'linked' }), 303);
+        return reply.redirect(appUrl('/cuenta', { google: 'linked' }), 303);
       }
 
       const result = await resolveLogin(claims, req.headers['user-agent']);

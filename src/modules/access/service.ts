@@ -32,7 +32,7 @@ export function accessControl(db: Db, opts: { ownerEmail?: string; vapid: Vapid 
     if (!ownerEmail || !opts.vapid) return;
     const [owner] = await db.select({ id: users.id }).from(users).where(eq(users.email, ownerEmail));
     if (!owner) return;
-    const url = new URL('/ajustes', opts.appOrigin);
+    const url = new URL('/cuenta', opts.appOrigin);
     url.hash = 'solicitudes';
     await pushToUser(
       db,
