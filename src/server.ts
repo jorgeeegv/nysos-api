@@ -7,10 +7,13 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
 import { sql } from 'drizzle-orm';
-import { vapidFromEnv, type Env } from './config.js';
+import { z } from 'zod';
+import { googleFromEnv, vapidFromEnv, type Env } from './config.js';
 import type { Db } from './db/client.js';
 import { authPlugin } from './modules/auth/plugin.js';
-import { authRoutes } from './modules/auth/routes.js';
+import { authRoutes, REFRESH_COOKIE } from './modules/auth/routes.js';
+import { googleAuthRoutes } from './modules/auth/google/routes.js';
+import { googleProvider, type OidcProvider } from './modules/auth/google/provider.js';
 import { accountRoutes } from './modules/account/routes.js';
 import { financeRoutes } from './modules/finance/routes.js';
 import { financeIngestRoutes } from './modules/finance/ingest.js';
@@ -21,7 +24,8 @@ import { trainingRoutes } from './modules/training/routes.js';
 import { reminderRoutes } from './modules/reminders/routes.js';
 import { envGarminKey } from './modules/integrations/garmin/env-key.js';
 
-export async function buildServer(env: Env, db: Db) {
+/** `deps.googleProvider` sustituye al cliente real de Google (tests). */
+export async function buildServer(env: Env, db: Db, deps: { googleProvider?: OidcProvider } = {}) {
   const app = Fastify({
     logger: { level: env.NODE_ENV === 'production' ? 'info' : 'debug', redact: ['req.headers.authorization', 'req.headers.cookie'] },
     trustProxy: true,
@@ -51,6 +55,20 @@ export async function buildServer(env: Env, db: Db) {
   });
 
   await app.register(authRoutes, { prefix: '/auth', db, allowSignup: env.ALLOW_SIGNUP, secureCookies: env.NODE_ENV === 'production' });
+  const google = googleFromEnv(env);
+  app.get('/auth/providers', { schema: { tags: ['auth'], response: { 200: z.object({ google: z.boolean() }) } } }, async () => ({ google: !!google }));
+  if (google) {
+    await app.register(googleAuthRoutes, {
+      prefix: '/auth/google',
+      db,
+      provider: deps.googleProvider ?? googleProvider(google),
+      redirectUri: google.redirectUri,
+      appOrigin: env.APP_ORIGIN,
+      encryptionKey: env.ENCRYPTION_KEY,
+      secureCookies: env.NODE_ENV === 'production',
+      refreshCookie: REFRESH_COOKIE,
+    });
+  }
   await app.register(accountRoutes, { prefix: '/account', db });
   const vapid = vapidFromEnv(env);
   const notifier = { db, vapid, appOrigin: env.APP_ORIGIN, log: app.log };
