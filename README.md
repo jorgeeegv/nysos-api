@@ -49,7 +49,8 @@ Ningún secreto vive en este repo ni en ficheros `.env`. Todos se gestionan en D
 | `JWT_SECRET` | ≥ 32 caracteres (`openssl rand -base64 48`) |
 | `APP_ORIGIN` | Origen de la PWA (CORS) |
 | `RP_ID` / `RP_NAME` | WebAuthn (dominio de la app) |
-| `ALLOW_SIGNUP` | `true` solo hasta crear tu usuario |
+| `OWNER_EMAIL` | Email del administrador. Solo él puede crear usuario (registro o Google); el resto de intentos quedan como solicitudes de acceso que aprueba en Ajustes |
+| `ALLOW_SIGNUP` | Solo sin `OWNER_EMAIL` (desarrollo): `true` hasta crear el primer usuario |
 | `DATA_DIR` | Carpeta para ficheros de actividad de Garmin (opcional; en local `./data`) |
 | `GARMIN_API_KEY` | Opcional: clave de la Garmin Personal API gestionada en Doppler (`make garmin-key` en nysos-infra) |
 | `GARMIN_KEY_EXPIRES_ON` | Opcional: caducidad de la clave (`YYYY-MM-DD`), se muestra en la PWA |

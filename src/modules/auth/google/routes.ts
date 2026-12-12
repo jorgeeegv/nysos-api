@@ -8,14 +8,16 @@ import { userIdentities, users } from '../../../db/schema/index.js';
 import { decryptSecret, encryptSecret, randomToken, sha256 } from '../../../lib/crypto.js';
 import { issueRefreshToken } from '../service.js';
 import type { OidcClaims, OidcProvider } from './provider.js';
+import type { AccessControl } from '../../access/service.js';
 
 /**
  * Inicio de sesión con Google (OpenID Connect, Authorization Code + PKCE + state + nonce).
  *
  * Flujo: /start → Google → /callback, que emite el mismo refresh token (cookie HttpOnly) que /auth/login y redirige
  * a la app; la app obtiene el access token con /auth/refresh como en cualquier arranque.
- * No hay alta con Google: solo entra una cuenta de Google ya vinculada (desde Ajustes) o cuyo email verificado
- * coincide con el del usuario y Google es autoritativo para él (Gmail o Google Workspace).
+ * Entra una cuenta de Google ya vinculada (desde Ajustes) o cuyo email verificado coincide con el de un usuario y
+ * Google es autoritativo para él (Gmail o Google Workspace). Solo OWNER_EMAIL crea usuario así; cualquier otra
+ * cuenta queda como solicitud de acceso que el administrador aprueba en Ajustes.
  */
 
 const FLOW_COOKIE = 'nysos_oidc';
@@ -34,7 +36,7 @@ interface Flow {
   exp: number;
 }
 
-export type GoogleError = 'expired' | 'cancelled' | 'google' | 'not_linked' | 'in_use';
+export type GoogleError = 'expired' | 'cancelled' | 'google' | 'not_linked' | 'in_use' | 'pending' | 'rejected';
 
 const Err = z.object({ error: z.string() });
 
@@ -46,6 +48,7 @@ export const googleAuthRoutes: FastifyPluginAsyncZod<{
   encryptionKey: string;
   secureCookies: boolean;
   refreshCookie: string;
+  access: AccessControl;
 }> = async (app, opts) => {
   const { db, provider } = opts;
   const seal = (data: object) => encryptSecret(JSON.stringify(data), opts.encryptionKey);
@@ -66,12 +69,13 @@ export const googleAuthRoutes: FastifyPluginAsyncZod<{
   const fail = (reply: FastifyReply, mode: Mode, error: GoogleError) =>
     reply.redirect(mode === 'link' ? appUrl('/ajustes', { google: error }) : appUrl('/', { auth_error: `google_${error}` }), 303);
 
-  const replays = new Map<string, { state: string; userId: string | null; exp: number }>();
-  const remember = (code: string, state: string, userId: string | null) => {
+  type LoginResult = { userId: string } | { error: GoogleError };
+  const replays = new Map<string, { state: string; result: LoginResult; exp: number }>();
+  const remember = (code: string, state: string, result: LoginResult) => {
     const now = Date.now();
     for (const [k, v] of replays) if (v.exp < now) replays.delete(k);
     if (replays.size > 100) replays.clear();
-    replays.set(sha256(code), { state, userId, exp: now + REPLAY_TTL_MS });
+    replays.set(sha256(code), { state, result, exp: now + REPLAY_TTL_MS });
   };
 
   const startSession = async (req: FastifyRequest, reply: FastifyReply, userId: string) => {
@@ -80,29 +84,43 @@ export const googleAuthRoutes: FastifyPluginAsyncZod<{
     return reply.redirect(appUrl('/'), 303);
   };
 
-  /** Usuario para una cuenta de Google en modo login, o null si no está vinculada ni es vinculable por email. */
-  const resolveLogin = async (claims: OidcClaims) => {
+  /** Usuario para una cuenta de Google en modo login, o por qué no puede entrar. */
+  const resolveLogin = async (claims: OidcClaims, userAgent: string | undefined): Promise<LoginResult> => {
     const [identity] = await db
       .select({ id: userIdentities.id, userId: userIdentities.userId })
       .from(userIdentities)
       .where(and(eq(userIdentities.provider, 'google'), eq(userIdentities.subject, claims.sub)));
     if (identity) {
       await db.update(userIdentities).set({ email: claims.email ?? null, lastLoginAt: new Date() }).where(eq(userIdentities.id, identity.id));
-      return identity.userId;
+      return { userId: identity.userId };
     }
     // Google solo es autoritativo para el email de cuentas Gmail y Workspace; en el resto podría no ser del titular.
     const email = claims.email?.toLowerCase();
     const authoritative = claims.email_verified === true && !!email && (email.endsWith('@gmail.com') || !!claims.hd);
-    if (!authoritative) return null;
-    const [user] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
-    if (!user) return null;
-    const linked = await db
-      .insert(userIdentities)
-      .values({ userId: user.id, provider: 'google', subject: claims.sub, email, lastLoginAt: new Date() })
-      .onConflictDoNothing()
-      .returning({ id: userIdentities.id });
-    // Si el usuario ya tenía otra cuenta de Google vinculada no se sustituye en silencio.
-    return linked.length > 0 ? user.id : null;
+    if (authoritative) {
+      const [user] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
+      if (user) {
+        const linked = await db
+          .insert(userIdentities)
+          .values({ userId: user.id, provider: 'google', subject: claims.sub, email, lastLoginAt: new Date() })
+          .onConflictDoNothing()
+          .returning({ id: userIdentities.id });
+        // Si el usuario ya tenía otra cuenta de Google vinculada no se sustituye en silencio.
+        return linked.length > 0 ? { userId: user.id } : { error: 'not_linked' };
+      }
+      // Alta del administrador con Google (sin contraseña; puede añadir una en Ajustes).
+      if (opts.access.isOwnerEmail(email)) {
+        const userId = await db.transaction(async (tx) => {
+          const [created] = await tx.insert(users).values({ email, passwordHash: null }).returning({ id: users.id });
+          await tx.insert(userIdentities).values({ userId: created!.id, provider: 'google', subject: claims.sub, email, lastLoginAt: new Date() });
+          return created!.id;
+        });
+        return { userId };
+      }
+    }
+    if (!opts.access.ownerEmail || !email) return { error: 'not_linked' };
+    const status = await opts.access.request({ method: 'google', email, subject: claims.sub, userAgent });
+    return { error: status };
   };
 
   const linkIdentity = async (userId: string, claims: OidcClaims): Promise<GoogleError | null> => {
@@ -164,7 +182,7 @@ export const googleAuthRoutes: FastifyPluginAsyncZod<{
       const replay = replays.get(sha256(code));
       if (replay && replay.exp > Date.now() && replay.state === flow.state) {
         if (flow.mode === 'link') return reply.redirect(appUrl('/ajustes', { google: 'linked' }), 303);
-        return replay.userId ? startSession(req, reply, replay.userId) : fail(reply, 'login', 'not_linked');
+        return 'userId' in replay.result ? startSession(req, reply, replay.result.userId) : fail(reply, 'login', replay.result.error);
       }
 
       // Google valida la redirect_uri registrada: la URL del canje es la pública, no la interna tras el proxy (/api recortado).
@@ -181,14 +199,14 @@ export const googleAuthRoutes: FastifyPluginAsyncZod<{
       if (flow.mode === 'link' && flow.userId) {
         const error = await linkIdentity(flow.userId, claims);
         if (error) return fail(reply, 'link', error);
-        remember(code, flow.state, flow.userId);
+        remember(code, flow.state, { userId: flow.userId });
         return reply.redirect(appUrl('/ajustes', { google: 'linked' }), 303);
       }
 
-      const userId = await resolveLogin(claims);
-      remember(code, flow.state, userId);
-      if (!userId) return fail(reply, 'login', 'not_linked');
-      return startSession(req, reply, userId);
+      const result = await resolveLogin(claims, req.headers['user-agent']);
+      remember(code, flow.state, result);
+      if ('error' in result) return fail(reply, 'login', result.error);
+      return startSession(req, reply, result.userId);
     },
   );
 
