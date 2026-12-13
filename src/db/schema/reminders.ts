@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, timestamp, date, boolean, uniqueIndex, index } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, timestamp, date, boolean, integer, uniqueIndex, index } from 'drizzle-orm/pg-core';
 import { users } from './core.js';
 
 /** Web Push subscriptions (one per installed PWA / browser). The endpoint is unique per device. */
@@ -13,6 +13,10 @@ export const pushSubscriptions = pgTable(
     userAgent: text(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     lastSuccessAt: timestamp({ withTimezone: true }),
+    /** Último intento de envío y su resultado (HTTP del servicio push y motivo, p. ej. BadJwtToken de Apple). */
+    lastAttemptAt: timestamp({ withTimezone: true }),
+    lastStatus: integer(),
+    lastError: text(),
   },
   (t) => [uniqueIndex('push_subscriptions_endpoint_idx').on(t.endpoint), index('push_subscriptions_user_idx').on(t.userId)],
 );
@@ -43,3 +47,9 @@ export const supplementReminders = pgTable(
   },
   (t) => [uniqueIndex('supplement_reminders_user_supp_idx').on(t.userId, t.supplementId)],
 );
+
+/** Última pasada de cada job del worker (para diagnosticar desde la PWA si el worker está vivo). */
+export const workerHeartbeats = pgTable('worker_heartbeats', {
+  job: text().primaryKey(),
+  lastRunAt: timestamp({ withTimezone: true }).notNull(),
+});

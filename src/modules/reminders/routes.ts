@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { and, eq, notInArray } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../db/client.js';
-import { pushSubscriptions, supplementReminders } from '../../db/schema/index.js';
-import { pushToUser, type Vapid } from './push.js';
+import { pushSubscriptions, supplementReminders, workerHeartbeats } from '../../db/schema/index.js';
+import { pushToUser, SUPPLEMENT_REMINDERS_JOB, type Vapid } from './push.js';
 import { isValidTimeZone, TIME_RE } from './schedule.js';
 
 const Subscription = z.object({
@@ -60,20 +60,82 @@ export const reminderRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, vap
     return { ok: true as const };
   });
 
-  /** Envía ya una notificación de prueba a todos los dispositivos del usuario. */
+  const Result = z.object({ host: z.string(), ok: z.boolean(), status: z.number().nullable(), reason: z.string().nullable() });
+
+  /** Envía ya una notificación de prueba a todos los dispositivos del usuario y devuelve qué ha dicho cada servicio push. */
   app.post(
     '/push/test',
-    { config: { rateLimit: { max: 5, timeWindow: '1 minute' } }, schema: { tags: ['reminders'], response: { 200: z.object({ sent: z.number() }), 503: ErrorBody } } },
+    { config: { rateLimit: { max: 5, timeWindow: '1 minute' } }, schema: { tags: ['reminders'], response: { 200: z.object({ sent: z.number(), results: z.array(Result) }), 503: ErrorBody } } },
     async (req, reply) => {
-      if (!vapid) return reply.code(503).send({ error: 'Web Push no está configurado en el servidor (VAPID_*).' });
-      const { sent } = await pushToUser(
+      if (!vapid) return reply.code(503).send({ error: 'Web Push no está configurado en el servidor (faltan VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY).' });
+      const { sent, results } = await pushToUser(
         db,
         vapid,
         req.user.sub,
         { web_push: 8030, notification: { title: "NySo's", body: 'Las notificaciones funcionan ✅', navigate: new URL('/fitness', appOrigin).toString(), lang: 'es-ES', silent: false } },
         req.log,
       );
-      return { sent };
+      return { sent, results };
+    },
+  );
+
+  /**
+   * Diagnóstico de avisos: si el servidor tiene claves, qué dispositivos hay (y si `endpoint` es uno de ellos),
+   * qué contestó el servicio push la última vez y cuándo pasó el worker por última vez.
+   */
+  app.get(
+    '/push/status',
+    {
+      schema: {
+        tags: ['reminders'],
+        querystring: z.object({ endpoint: z.string().optional() }),
+        response: {
+          200: z.object({
+            configured: z.boolean(),
+            publicKey: z.string().nullable(),
+            thisDevice: z.boolean(),
+            devices: z.array(
+              z.object({
+                host: z.string(),
+                current: z.boolean(),
+                userAgent: z.string().nullable(),
+                createdAt: z.string(),
+                lastAttemptAt: z.string().nullable(),
+                lastSuccessAt: z.string().nullable(),
+                lastStatus: z.number().nullable(),
+                lastError: z.string().nullable(),
+              }),
+            ),
+            reminders: z.number(),
+            workerLastRunAt: z.string().nullable(),
+          }),
+        },
+      },
+    },
+    async (req) => {
+      const userId = req.user.sub;
+      const subs = await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
+      const [beat] = await db.select().from(workerHeartbeats).where(eq(workerHeartbeats.job, SUPPLEMENT_REMINDERS_JOB));
+      const reminders = await db.select({ id: supplementReminders.id }).from(supplementReminders).where(eq(supplementReminders.userId, userId));
+      const iso = (d: Date | null) => d?.toISOString() ?? null;
+      const devices = subs.map((s) => ({
+        host: new URL(s.endpoint).host,
+        current: s.endpoint === req.query.endpoint,
+        userAgent: s.userAgent,
+        createdAt: s.createdAt.toISOString(),
+        lastAttemptAt: iso(s.lastAttemptAt),
+        lastSuccessAt: iso(s.lastSuccessAt),
+        lastStatus: s.lastStatus,
+        lastError: s.lastError,
+      }));
+      return {
+        configured: Boolean(vapid),
+        publicKey: vapid?.publicKey ?? null,
+        thisDevice: devices.some((d) => d.current),
+        devices,
+        reminders: reminders.length,
+        workerLastRunAt: iso(beat?.lastRunAt ?? null),
+      };
     },
   );
 

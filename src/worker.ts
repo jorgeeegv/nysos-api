@@ -2,7 +2,7 @@ import { PgBoss } from 'pg-boss';
 import pino from 'pino';
 import { loadEnv, vapidFromEnv } from './config.js';
 import { createDb } from './db/client.js';
-import { dispatchSupplementReminders } from './modules/reminders/push.js';
+import { dispatchSupplementReminders, SUPPLEMENT_REMINDERS_JOB } from './modules/reminders/push.js';
 
 // Background jobs. Garmin no longer syncs on a schedule: the PWA triggers it when Fitness is open
 // (POST /integrations/garmin/sync, at most every GARMIN_MIN_SYNC_HOURS).
@@ -12,7 +12,7 @@ const boss = new PgBoss(env.DATABASE_URL);
 boss.on('error', (err) => log.error(err));
 
 const LEGACY_GARMIN_SYNC = 'garmin-sync';
-const SUPPLEMENT_REMINDERS = 'supplement-reminders';
+const SUPPLEMENT_REMINDERS = SUPPLEMENT_REMINDERS_JOB;
 
 await boss.start();
 // pg-boss persists schedules in the database: remove the old 30-minute cron if it is still there.
