@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { and, asc, desc, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../db/client.js';
 import { activities, dailyHealth } from '../../db/schema/index.js';
+import { clock, mapSleepDetail, sleepDto } from './sleep-detail.js';
 
 const Range = z.object({ from: z.iso.date(), to: z.iso.date() }).refine((r) => r.from <= r.to, { message: 'from must be <= to' });
 
@@ -32,16 +33,61 @@ const Daily = z.object({
   stepGoal: z.number().nullable(),
 });
 
-/** Número en una ruta del jsonb `raw`, o null si falta o no es numérico (Garmin a veces manda null o cadenas). */
-const rawNum = (path: string): SQL<number | null> =>
-  sql`(case when jsonb_typeof(${dailyHealth.raw} #> ${`{${path}}`}::text[]) = 'number' then round((${dailyHealth.raw} #>> ${`{${path}}`}::text[])::numeric)::int end)`.mapWith(
-    (v: unknown) => (v == null ? null : Number(v)),
-  );
-const rawStr = (path: string): SQL<string | null> =>
-  sql<string | null>`(case when jsonb_typeof(${dailyHealth.raw} #> ${`{${path}}`}::text[]) = 'string' then ${dailyHealth.raw} #>> ${`{${path}}`}::text[] end)`;
-/** Los *TimestampLocal de Garmin son epoch ms de la hora de pared local: se formatean en UTC para no desplazarlos. */
-const rawClock = (path: string): SQL<string | null> =>
-  sql<string | null>`(case when jsonb_typeof(${dailyHealth.raw} #> ${`{${path}}`}::text[]) = 'number' then to_char(to_timestamp((${dailyHealth.raw} #>> ${`{${path}}`}::text[])::numeric / 1000) at time zone 'UTC', 'HH24:MI') end)`;
+const intOrNull = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
+const round1 = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 10) / 10 : null);
+
+/**
+ * Campos de sueño de /daily. Las columnas se rellenaron con un mapper que solo entendía { dailySleepDTO }, así que
+ * para los días ya guardados se recalculan del payload (la Personal API lo manda plano).
+ */
+function dailySleepFields(sleep: unknown, row: { sleepSeconds: number | null; sleepScore: number | null; respirationAvg: number | null; spo2Avg: number | null }) {
+  const dto = sleepDto(sleep);
+  const overall = (dto.sleepScores && typeof dto.sleepScores === 'object' ? (dto.sleepScores as Record<string, unknown>).overall : null) as Record<string, unknown> | null;
+  return {
+    sleepSeconds: intOrNull(dto.sleepTimeSeconds) ?? row.sleepSeconds,
+    sleepScore: row.sleepScore ?? intOrNull(overall?.value),
+    respirationAvg: row.respirationAvg ?? round1(dto.averageRespirationValue),
+    spo2Avg: row.spo2Avg ?? round1(dto.averageSpO2Value),
+    sleepDeepSeconds: intOrNull(dto.deepSleepSeconds),
+    sleepLightSeconds: intOrNull(dto.lightSleepSeconds),
+    sleepRemSeconds: intOrNull(dto.remSleepSeconds),
+    sleepAwakeSeconds: intOrNull(dto.awakeSleepSeconds),
+    sleepStart: clock(dto.sleepStartTimestampLocal),
+    sleepEnd: clock(dto.sleepEndTimestampLocal),
+    sleepQualifier: typeof overall?.qualifierKey === 'string' ? overall.qualifierKey : null,
+  };
+}
+
+const N = z.number().nullable();
+const S = z.string().nullable();
+const ScoreItem = z.object({ value: N, qualifier: S, optimalStart: N, optimalEnd: N, idealStartSeconds: N, idealEndSeconds: N });
+const Window = z.object({ start: z.string(), end: z.string() }).nullable();
+const SleepDetail = z.object({
+  day: z.string(),
+  score: N,
+  qualifier: S,
+  feedback: S,
+  insight: S,
+  durationSeconds: N,
+  needSeconds: N,
+  napSeconds: N,
+  start: S,
+  end: S,
+  windowMinutes: N,
+  optimalWindow: Window,
+  recommendedBedtime: Window,
+  phases: z.object({ deep: N, light: N, rem: N, awake: N, unmeasurable: N, remCapable: z.boolean().nullable() }),
+  ideal: z.object({ deep: ScoreItem, light: ScoreItem, rem: ScoreItem }),
+  factors: z.array(ScoreItem.extend({ key: z.enum(['totalDuration', 'stress', 'awakeCount', 'restlessness', 'remPercentage', 'lightPercentage', 'deepPercentage']) })),
+  awakeCount: N,
+  heartRate: z.object({ avg: N, resting: N, resting7d: N }),
+  hrv: z.object({ avg: N, high5m: N, weeklyAvg: N, status: S, baselineLow: N, baselineHigh: N, series: z.array(z.tuple([z.number(), z.number()])) }),
+  respiration: z.object({ avg: N, min: N, max: N }),
+  spo2: z.object({ avg: N, min: N, max: N, eventsBelow: N }),
+  breathingDisruption: S,
+  stress: z.object({ avg: N }),
+  bodyBattery: z.object({ charged: N, atWake: N }),
+});
 
 const Activity = z.object({
   id: z.uuid(),
@@ -61,21 +107,27 @@ export const trainingRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { d
 
   app.get('/daily', { schema: { tags: ['training'], querystring: Range, response: { 200: z.array(Daily) } } }, async (req) => {
     const { from, to } = req.query;
-    const cols = dailyHealth;
-    return db
-      .select({ day: cols.day, steps: cols.steps, restingHr: cols.restingHr, sleepSeconds: cols.sleepSeconds, sleepScore: cols.sleepScore, stressAvg: cols.stressAvg, bodyBatteryHigh: cols.bodyBatteryHigh, bodyBatteryLow: cols.bodyBatteryLow, respirationAvg: cols.respirationAvg, spo2Avg: cols.spo2Avg, hrvLastNightAvg: cols.hrvLastNightAvg, caloriesTotal: cols.caloriesTotal, intensityMinutes: cols.intensityMinutes,
-        sleepDeepSeconds: rawNum('sleep,dailySleepDTO,deepSleepSeconds'),
-        sleepLightSeconds: rawNum('sleep,dailySleepDTO,lightSleepSeconds'),
-        sleepRemSeconds: rawNum('sleep,dailySleepDTO,remSleepSeconds'),
-        sleepAwakeSeconds: rawNum('sleep,dailySleepDTO,awakeSleepSeconds'),
-        sleepStart: rawClock('sleep,dailySleepDTO,sleepStartTimestampLocal'),
-        sleepEnd: rawClock('sleep,dailySleepDTO,sleepEndTimestampLocal'),
-        sleepQualifier: rawStr('sleep,dailySleepDTO,sleepScores,overall,qualifierKey'),
-        stepGoal: rawNum('summary,dailyStepGoal'),
+    const c = dailyHealth;
+    const rows = await db
+      .select({ day: c.day, steps: c.steps, restingHr: c.restingHr, sleepSeconds: c.sleepSeconds, sleepScore: c.sleepScore, stressAvg: c.stressAvg, bodyBatteryHigh: c.bodyBatteryHigh, bodyBatteryLow: c.bodyBatteryLow, respirationAvg: c.respirationAvg, spo2Avg: c.spo2Avg, hrvLastNightAvg: c.hrvLastNightAvg, caloriesTotal: c.caloriesTotal, intensityMinutes: c.intensityMinutes,
+        // Solo los subárboles necesarios del jsonb, no el payload entero.
+        sleep: sql<unknown>`${c.raw} -> 'sleep'`,
+        stepGoal: sql<unknown>`${c.raw} #> '{summary,dailyStepGoal}'`,
       })
       .from(dailyHealth)
       .where(and(eq(dailyHealth.userId, req.user.sub), gte(dailyHealth.day, from), lte(dailyHealth.day, to)))
       .orderBy(asc(dailyHealth.day));
+    return rows.map(({ sleep, stepGoal, ...row }) => ({ ...row, ...dailySleepFields(sleep, row), stepGoal: intOrNull(stepGoal) }));
+  });
+
+  app.get('/sleep', { schema: { tags: ['training'], querystring: z.object({ day: z.iso.date() }), response: { 200: SleepDetail, 404: z.object({ message: z.string() }) } } }, async (req, reply) => {
+    const [row] = await db
+      .select({ raw: dailyHealth.raw, restingHr: dailyHealth.restingHr })
+      .from(dailyHealth)
+      .where(and(eq(dailyHealth.userId, req.user.sub), eq(dailyHealth.day, req.query.day)))
+      .limit(1);
+    if (!row) return reply.code(404).send({ message: 'Sin datos de Garmin para ese día' });
+    return mapSleepDetail(req.query.day, row.raw, row.restingHr);
   });
 
   app.get('/activities', { schema: { tags: ['training'], querystring: Range, response: { 200: z.array(Activity) } } }, async (req) => {
