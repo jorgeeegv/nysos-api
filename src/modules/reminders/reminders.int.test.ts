@@ -13,6 +13,7 @@ vi.mock('web-push', async (orig) => {
     ...real,
     sendNotification: vi.fn(async (sub: { endpoint: string }, body: string) => {
       if (sub.endpoint.includes('gone')) throw new real.WebPushError('gone', 410, {}, '', sub.endpoint);
+      if (sub.endpoint.includes('badjwt')) throw new real.WebPushError('Received unexpected response code', 403, {}, '{"reason":"BadJwtToken"}', sub.endpoint);
       sent.push({ endpoint: sub.endpoint, body });
       return { statusCode: 201, body: '', headers: {} };
     }),
@@ -112,5 +113,24 @@ describe.skipIf(!url)('recordatorios de suplementos (API + envío)', () => {
     expect(mg?.takenOn).toBeNull();
     await dispatchSupplementReminders(db, vapid, 'https://nysos.example', log, new Date('2026-12-12T08:01:00Z'));
     expect(JSON.parse(sent[0]!.body).notification.title).toBe('Toca tomar tus suplementos');
+  });
+
+  it('diagnóstico: guarda el motivo del fallo, lo devuelve en la prueba y en /push/status, con la última pasada del worker', async () => {
+    await app.inject({ method: 'PUT', url: '/reminders/push/subscription', headers: h(), payload: { endpoint: 'https://web.push.apple.com/badjwt', keys: { p256dh: 'p', auth: 'a' } } });
+    const test = await app.inject({ method: 'POST', url: '/reminders/push/test', headers: h() });
+    expect(test.statusCode).toBe(200);
+    const body = test.json();
+    expect(body.sent).toBe(1);
+    expect(body.results).toContainEqual({ host: 'web.push.apple.com', ok: false, status: 403, reason: 'BadJwtToken' });
+
+    const st = await app.inject({ method: 'GET', url: `/reminders/push/status?endpoint=${encodeURIComponent('https://web.push.apple.com/badjwt')}`, headers: h() });
+    const status = st.json();
+    expect(status.configured).toBe(true);
+    expect(status.thisDevice).toBe(true);
+    expect(status.reminders).toBe(3);
+    const bad = status.devices.find((d: { current: boolean }) => d.current);
+    expect(bad).toMatchObject({ lastStatus: 403, lastError: 'BadJwtToken' });
+    expect(status.devices.find((d: { current: boolean }) => !d.current)).toMatchObject({ lastStatus: 201, lastError: null });
+    expect(status.workerLastRunAt).toBe('2026-12-12T08:01:00.000Z');
   });
 });
