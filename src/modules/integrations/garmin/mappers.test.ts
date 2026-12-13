@@ -11,6 +11,11 @@ describe('Garmin mappers', () => {
     expect(r).toMatchObject({ steps: 10234, restingHr: 48, sleepSeconds: 27000, sleepScore: 81, hrvLastNightAvg: 62, intensityMinutes: 50 });
   });
 
+  it('maps the flat DailySleepDTO of the Personal API', () => {
+    const r = mapDailyHealth({ sleepingSeconds: 1 }, { sleepTimeSeconds: 26_000, sleepScores: { overall: { value: 77 } } }, null);
+    expect(r).toMatchObject({ sleepSeconds: 26_000, sleepScore: 77 });
+  });
+
   it('tolerates missing payloads', () => {
     const r = mapDailyHealth(null, null, null);
     expect(r.steps).toBeNull();
