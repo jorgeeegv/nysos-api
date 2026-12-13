@@ -14,7 +14,8 @@ const obj = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArray(
 
 export function mapDailyHealth(summary: Json | null, sleep: Json | null, hrv: Json | null) {
   const s = summary ?? {};
-  const sleepDto = obj(sleep?.dailySleepDTO);
+  // La Personal API devuelve el DailySleepDTO plano; Garmin Connect web lo envuelve en { dailySleepDTO }.
+  const sleepDto = sleep && typeof sleep.dailySleepDTO === 'object' && sleep.dailySleepDTO ? obj(sleep.dailySleepDTO) : obj(sleep);
   const sleepScores = obj(sleepDto.sleepScores);
   const hrvSummary = obj(hrv?.hrvSummary);
   return {

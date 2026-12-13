@@ -4414,6 +4414,682 @@
         }
       }
     },
+    "/training/sleep": {
+      "get": {
+        "tags": [
+          "training"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "day",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "day": {
+                      "type": "string"
+                    },
+                    "score": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "qualifier": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "feedback": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "insight": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "durationSeconds": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "needSeconds": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "napSeconds": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "start": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "end": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "windowMinutes": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "optimalWindow": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "start": {
+                              "type": "string"
+                            },
+                            "end": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "start",
+                            "end"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "recommendedBedtime": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "start": {
+                              "type": "string"
+                            },
+                            "end": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "start",
+                            "end"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "phases": {
+                      "type": "object",
+                      "properties": {
+                        "deep": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "light": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "rem": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "awake": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "unmeasurable": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "remCapable": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "deep",
+                        "light",
+                        "rem",
+                        "awake",
+                        "unmeasurable",
+                        "remCapable"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "ideal": {
+                      "type": "object",
+                      "properties": {
+                        "deep": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "qualifier": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "optimalStart": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "optimalEnd": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "idealStartSeconds": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "idealEndSeconds": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "qualifier",
+                            "optimalStart",
+                            "optimalEnd",
+                            "idealStartSeconds",
+                            "idealEndSeconds"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "light": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "qualifier": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "optimalStart": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "optimalEnd": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "idealStartSeconds": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "idealEndSeconds": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "qualifier",
+                            "optimalStart",
+                            "optimalEnd",
+                            "idealStartSeconds",
+                            "idealEndSeconds"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "rem": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "qualifier": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "optimalStart": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "optimalEnd": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "idealStartSeconds": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "idealEndSeconds": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "qualifier",
+                            "optimalStart",
+                            "optimalEnd",
+                            "idealStartSeconds",
+                            "idealEndSeconds"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "deep",
+                        "light",
+                        "rem"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "factors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "qualifier": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "optimalStart": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "optimalEnd": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "idealStartSeconds": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "idealEndSeconds": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "totalDuration",
+                              "stress",
+                              "awakeCount",
+                              "restlessness",
+                              "remPercentage",
+                              "lightPercentage",
+                              "deepPercentage"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "qualifier",
+                          "optimalStart",
+                          "optimalEnd",
+                          "idealStartSeconds",
+                          "idealEndSeconds",
+                          "key"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "awakeCount": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "heartRate": {
+                      "type": "object",
+                      "properties": {
+                        "avg": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "resting": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "resting7d": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "avg",
+                        "resting",
+                        "resting7d"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "hrv": {
+                      "type": "object",
+                      "properties": {
+                        "avg": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "high5m": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "weeklyAvg": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "status": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "baselineLow": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "baselineHigh": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "series": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "items": false,
+                            "minItems": 2,
+                            "maxItems": 2
+                          }
+                        }
+                      },
+                      "required": [
+                        "avg",
+                        "high5m",
+                        "weeklyAvg",
+                        "status",
+                        "baselineLow",
+                        "baselineHigh",
+                        "series"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "respiration": {
+                      "type": "object",
+                      "properties": {
+                        "avg": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "min": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "max": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "avg",
+                        "min",
+                        "max"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "spo2": {
+                      "type": "object",
+                      "properties": {
+                        "avg": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "min": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "max": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "eventsBelow": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "avg",
+                        "min",
+                        "max",
+                        "eventsBelow"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "breathingDisruption": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "stress": {
+                      "type": "object",
+                      "properties": {
+                        "avg": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "avg"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "bodyBattery": {
+                      "type": "object",
+                      "properties": {
+                        "charged": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "atWake": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "charged",
+                        "atWake"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "day",
+                    "score",
+                    "qualifier",
+                    "feedback",
+                    "insight",
+                    "durationSeconds",
+                    "needSeconds",
+                    "napSeconds",
+                    "start",
+                    "end",
+                    "windowMinutes",
+                    "optimalWindow",
+                    "recommendedBedtime",
+                    "phases",
+                    "ideal",
+                    "factors",
+                    "awakeCount",
+                    "heartRate",
+                    "hrv",
+                    "respiration",
+                    "spo2",
+                    "breathingDisruption",
+                    "stress",
+                    "bodyBattery"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/training/activities": {
       "get": {
         "tags": [
