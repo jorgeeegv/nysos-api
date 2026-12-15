@@ -1,3 +1,16 @@
+# Windows (make lanzado desde PowerShell o cmd): GNU make usaría cmd.exe y fallaría con `VAR=valor cmd`.
+# Usamos el bash de Git for Windows: se antepone su bin al PATH (también evita el bash.exe de WSL) y
+# .SHELLFLAGS hace que cada receta pase por bash (sin él, make lanza las órdenes simples con CreateProcess).
+# Si Git no está en la ruta por defecto: make <objetivo> GIT_BIN="D:/ruta/Git/bin"
+ifeq ($(OS),Windows_NT)
+GIT_BIN ?= C:/Program Files/Git/bin
+_space := $() $()
+ifeq ($(wildcard $(subst $(_space),\ ,$(GIT_BIN))/bash.exe),)
+$(error No encuentro bash.exe en "$(GIT_BIN)". Instala Git for Windows o indica la ruta: make <objetivo> GIT_BIN="D:/ruta/Git/bin")
+endif
+export PATH := $(GIT_BIN);$(PATH)
+.SHELLFLAGS := -o pipefail -c
+endif
 SHELL := bash
 # nysos-api: comandos de desarrollo. Los secretos los inyecta Doppler (proyecto nysos, config dev).
 # Autenticación de Doppler, una de las dos (el token nunca se escribe en este fichero):
