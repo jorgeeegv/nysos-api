@@ -77,4 +77,16 @@ describe.skipIf(!url)('sincronización de Garmin bajo demanda', () => {
     await setRow({ lastSyncAt: new Date(Date.now() - 4 * HOUR), syncLockedUntil: null, rateLimitedUntil: until });
     expect((await trigger()).json()).toMatchObject({ started: false, reason: 'rate_limited', nextSyncAt: until.toISOString() });
   });
+
+  it('el botón (force) sincroniza aunque no hayan pasado 3 h, con un suelo de 2 min', async () => {
+    const force = () => app.inject({ method: 'POST', url: '/integrations/garmin/sync', headers, payload: { force: true } });
+    await setRow({ lastSyncAt: new Date(Date.now() - 30_000), syncLockedUntil: null, rateLimitedUntil: null });
+    const early = await force();
+    expect(early.json()).toMatchObject({ started: false, reason: 'fresh' });
+    expect(new Date(early.json().nextSyncAt).getTime()).toBeLessThanOrEqual(Date.now() + 2 * 60_000);
+
+    // El botón nunca se salta el enfriamiento de Garmin (máx. 6 llamadas/min a esta ruta: no se repiten los demás casos).
+    await setRow({ lastSyncAt: new Date(Date.now() - 1 * HOUR), syncLockedUntil: null, rateLimitedUntil: new Date(Date.now() + 60_000) });
+    expect((await force()).json()).toMatchObject({ started: false, reason: 'rate_limited' });
+  });
 });
