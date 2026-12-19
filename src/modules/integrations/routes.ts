@@ -22,6 +22,8 @@ const Status = z.object({
 });
 const SyncTrigger = z.object({ started: z.boolean(), reason: z.enum(['started', 'fresh', 'running', 'rate_limited']), nextSyncAt: z.string().nullable() });
 const ErrorBody = z.object({ error: z.string() });
+/** Sincronización manual (botón de la PWA): se salta la espera mínima pero no baja de este suelo entre dos syncs. */
+export const MANUAL_SYNC_FLOOR_MS = 2 * 60_000;
 
 type Opts = {
   db: Db;
@@ -97,9 +99,15 @@ export const integrationRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, 
     '/garmin/sync',
     {
       config: { rateLimit: { max: 6, timeWindow: '1 minute' } },
-      schema: { tags: ['integrations'], response: { 200: SyncTrigger, 202: SyncTrigger, 404: ErrorBody } },
+      schema: {
+        tags: ['integrations'],
+        body: z.object({ force: z.boolean().optional() }).nullish(),
+        response: { 200: SyncTrigger, 202: SyncTrigger, 404: ErrorBody },
+      },
     },
     // Called by the PWA when Fitness is open and visible. Syncs only if the last one is older than the min interval.
+    // force=true is the manual button: it skips that interval (down to MANUAL_SYNC_FLOOR_MS) but never a running sync
+    // or a Garmin cooldown (429).
     async (req, reply) => {
       let row = await find(req.user.sub);
       if (!row && envKey) {
@@ -113,7 +121,8 @@ export const integrationRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, 
       const nextIso = next?.toISOString() ?? null;
       if (isSyncing(row)) return { started: false, reason: 'running' as const, nextSyncAt: nextIso };
       if (row.rateLimitedUntil && row.rateLimitedUntil > new Date()) return { started: false, reason: 'rate_limited' as const, nextSyncAt: nextIso };
-      if (next && next > new Date()) return { started: false, reason: 'fresh' as const, nextSyncAt: nextIso };
+      const due = req.body?.force ? (row.lastSyncAt ? new Date(row.lastSyncAt.getTime() + MANUAL_SYNC_FLOOR_MS) : null) : next;
+      if (due && due > new Date()) return { started: false, reason: 'fresh' as const, nextSyncAt: due.toISOString() };
 
       // Runs in the background (a 30-day backfill takes ~1 min); the lease in syncIntegration prevents duplicates.
       void syncIntegration({ ...sync, db, log: req.log }, row).catch((err) => req.log.error({ err }, 'garmin sync failed'));

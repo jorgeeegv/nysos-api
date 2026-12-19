@@ -31,8 +31,20 @@ const Daily = z.object({
   /** EXCELLENT | GOOD | FAIR | POOR según Garmin. */
   sleepQualifier: z.string().nullable(),
   stepGoal: z.number().nullable(),
+  /** Del resumen diario de Garmin (UserDailySummary). */
+  stressMax: z.number().nullable(),
+  /** % del día medido en cada tramo de estrés: reposo 0-25, bajo 26-50, medio 51-75, alto 76-100. */
+  stressRestPct: z.number().nullable(),
+  stressLowPct: z.number().nullable(),
+  stressMediumPct: z.number().nullable(),
+  stressHighPct: z.number().nullable(),
+  bodyBatteryCurrent: z.number().nullable(),
+  bodyBatteryCharged: z.number().nullable(),
+  bodyBatteryDrained: z.number().nullable(),
+  bodyBatteryAtWake: z.number().nullable(),
 });
 
+const SUMMARY_EXTRA = ['stressMax', 'stressRestPct', 'stressLowPct', 'stressMediumPct', 'stressHighPct', 'bodyBatteryCurrent', 'bodyBatteryCharged', 'bodyBatteryDrained', 'bodyBatteryAtWake'] as const;
 const intOrNull = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
 const round1 = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 10) / 10 : null);
 
@@ -113,11 +125,26 @@ export const trainingRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { d
         // Solo los subárboles necesarios del jsonb, no el payload entero.
         sleep: sql<unknown>`${c.raw} -> 'sleep'`,
         stepGoal: sql<unknown>`${c.raw} #> '{summary,dailyStepGoal}'`,
+        extra: sql<Record<string, unknown> | null>`jsonb_build_object(
+          'stressMax', ${c.raw} #> '{summary,maxStressLevel}',
+          'stressRestPct', ${c.raw} #> '{summary,restStressPercentage}',
+          'stressLowPct', ${c.raw} #> '{summary,lowStressPercentage}',
+          'stressMediumPct', ${c.raw} #> '{summary,mediumStressPercentage}',
+          'stressHighPct', ${c.raw} #> '{summary,highStressPercentage}',
+          'bodyBatteryCurrent', ${c.raw} #> '{summary,bodyBatteryMostRecentValue}',
+          'bodyBatteryCharged', ${c.raw} #> '{summary,bodyBatteryChargedValue}',
+          'bodyBatteryDrained', ${c.raw} #> '{summary,bodyBatteryDrainedValue}',
+          'bodyBatteryAtWake', ${c.raw} #> '{summary,bodyBatteryAtWakeTime}')`,
       })
       .from(dailyHealth)
       .where(and(eq(dailyHealth.userId, req.user.sub), gte(dailyHealth.day, from), lte(dailyHealth.day, to)))
       .orderBy(asc(dailyHealth.day));
-    return rows.map(({ sleep, stepGoal, ...row }) => ({ ...row, ...dailySleepFields(sleep, row), stepGoal: intOrNull(stepGoal) }));
+    return rows.map(({ sleep, stepGoal, extra, ...row }) => ({
+      ...row,
+      ...dailySleepFields(sleep, row),
+      stepGoal: intOrNull(stepGoal),
+      ...(Object.fromEntries(SUMMARY_EXTRA.map((k) => [k, round1(extra?.[k])])) as Record<(typeof SUMMARY_EXTRA)[number], number | null>),
+    }));
   });
 
   app.get('/sleep', { schema: { tags: ['training'], querystring: z.object({ day: z.iso.date() }), response: { 200: SleepDetail, 404: z.object({ message: z.string() }) } } }, async (req, reply) => {

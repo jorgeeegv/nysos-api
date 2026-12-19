@@ -68,7 +68,7 @@ describe.skipIf(!url)('GET /training/daily: detalle de sueño y pasos', () => {
         sleepSeconds: 26_000,
         sleepScore: null,
         raw: {
-          summary: { dailyStepGoal: 8000, sleepingSeconds: 26_000, restingHeartRate: 49, lastSevenDaysAvgRestingHeartRate: 51, bodyBatteryDuringSleep: 54, bodyBatteryAtWakeTime: 81 },
+          summary: { dailyStepGoal: 8000, sleepingSeconds: 26_000, restingHeartRate: 49, lastSevenDaysAvgRestingHeartRate: 51, bodyBatteryDuringSleep: 54, bodyBatteryAtWakeTime: 81, maxStressLevel: 92, restStressPercentage: 48.25, lowStressPercentage: 30, mediumStressPercentage: 15, highStressPercentage: 6.75, bodyBatteryMostRecentValue: 63, bodyBatteryChargedValue: 58, bodyBatteryDrainedValue: 40 },
           sleep: {
             sleepTimeSeconds: 26_460,
             sleepStartTimestampGMT: '2026-12-12T22:31:00.0',
@@ -137,12 +137,12 @@ describe.skipIf(!url)('GET /training/daily: detalle de sueño y pasos', () => {
       stepGoal: 9000,
     });
     // Sin datos de sueño o con tipos inesperados: null, nunca un 500.
-    expect(b).toMatchObject({ day: '2026-12-12', steps: 120, sleepDeepSeconds: null, sleepStart: null, sleepQualifier: null, stepGoal: null });
+    expect(b).toMatchObject({ day: '2026-12-12', steps: 120, sleepDeepSeconds: null, sleepStart: null, sleepQualifier: null, stepGoal: null, stressMax: null, bodyBatteryCurrent: null });
   });
 
   it('entiende el DailySleepDTO plano de la Personal API aunque las columnas estén vacías', async () => {
     const res = await app.inject({ method: 'GET', url: '/training/daily?from=2026-12-13&to=2026-12-13', headers });
-    expect(res.json()[0]).toMatchObject({ sleepScore: 86, sleepSeconds: 26_460, sleepQualifier: 'GOOD', sleepRemSeconds: 6900, sleepStart: '23:31', sleepEnd: '07:10', respirationAvg: 14.6, spo2Avg: 95.4, stepGoal: 8000 });
+    expect(res.json()[0]).toMatchObject({ sleepScore: 86, sleepSeconds: 26_460, sleepQualifier: 'GOOD', sleepRemSeconds: 6900, sleepStart: '23:31', sleepEnd: '07:10', respirationAvg: 14.6, spo2Avg: 95.4, stepGoal: 8000, stressMax: 92, stressRestPct: 48.3, stressHighPct: 6.8, bodyBatteryCurrent: 63, bodyBatteryCharged: 58, bodyBatteryDrained: 40, bodyBatteryAtWake: 81 });
   });
 
   it('GET /training/sleep desglosa la noche', async () => {
