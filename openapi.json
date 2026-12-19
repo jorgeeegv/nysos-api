@@ -4126,6 +4126,28 @@
         "tags": [
           "integrations"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "force": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Default Response",
@@ -4380,6 +4402,60 @@
                           "number",
                           "null"
                         ]
+                      },
+                      "stressMax": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "stressRestPct": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "stressLowPct": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "stressMediumPct": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "stressHighPct": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "bodyBatteryCurrent": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "bodyBatteryCharged": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "bodyBatteryDrained": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "bodyBatteryAtWake": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
                       }
                     },
                     "required": [
@@ -4403,7 +4479,16 @@
                       "sleepStart",
                       "sleepEnd",
                       "sleepQualifier",
-                      "stepGoal"
+                      "stepGoal",
+                      "stressMax",
+                      "stressRestPct",
+                      "stressLowPct",
+                      "stressMediumPct",
+                      "stressHighPct",
+                      "bodyBatteryCurrent",
+                      "bodyBatteryCharged",
+                      "bodyBatteryDrained",
+                      "bodyBatteryAtWake"
                     ],
                     "additionalProperties": false
                   }
