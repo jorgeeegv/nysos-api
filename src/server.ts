@@ -14,6 +14,7 @@ import { authPlugin } from './modules/auth/plugin.js';
 import { authRoutes, REFRESH_COOKIE } from './modules/auth/routes.js';
 import { googleAuthRoutes } from './modules/auth/google/routes.js';
 import { googleProvider, type OidcProvider } from './modules/auth/google/provider.js';
+import { layoutRoutes } from './modules/layout/routes.js';
 import { accountRoutes } from './modules/account/routes.js';
 import { accessControl } from './modules/access/service.js';
 import { accessRequestRoutes } from './modules/access/routes.js';
@@ -74,7 +75,8 @@ export async function buildServer(env: Env, db: Db, deps: { googleProvider?: Oid
       access,
     });
   }
-  await app.register(accountRoutes, { prefix: '/account', db, access });
+  await app.register(accountRoutes, { prefix: '/account', db, access, dataDir: env.DATA_DIR });
+  await app.register(layoutRoutes, { prefix: '/account/layout', db });
   await app.register(accessRequestRoutes, { prefix: '/account/access-requests', db, access });
   const notifier = { db, vapid, appOrigin: env.APP_ORIGIN, log: app.log };
   await app.register(financeRoutes, { prefix: '/finance', db, notifier });

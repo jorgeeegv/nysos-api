@@ -1,8 +1,10 @@
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { z } from 'zod';
 import { and, asc, eq, ne } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../db/client.js';
-import { themePreference, users } from '../../db/schema/index.js';
+import { accessRequests, themePreference, users } from '../../db/schema/index.js';
 import { REFRESH_COOKIE } from '../auth/routes.js';
 import type { AccessControl } from '../access/service.js';
 import { AuthError, changePassword, familyOfToken, listSessions, revokeFamily, revokeOtherFamilies, verifyCredentials } from '../auth/service.js';
@@ -41,7 +43,7 @@ const profileColumns = {
 };
 
 /** Ajustes de la cuenta: perfil, preferencias, contraseña y sesiones abiertas. */
-export const accountRoutes: FastifyPluginAsyncZod<{ db: Db; access: AccessControl }> = async (app, { db, access }) => {
+export const accountRoutes: FastifyPluginAsyncZod<{ db: Db; access: AccessControl; dataDir?: string }> = async (app, { db, access, dataDir }) => {
   const toProfile = ({ passwordHash, ...u }: { id: string; email: string; displayName: string | null; theme: z.infer<typeof Theme>; createdAt: Date; passwordHash: string | null }) => ({
     ...u,
     createdAt: u.createdAt.toISOString(),
@@ -95,6 +97,45 @@ export const accountRoutes: FastifyPluginAsyncZod<{ db: Db; access: AccessContro
       const [user] = await db.update(users).set(patch).where(eq(users.id, req.user.sub)).returning(profileColumns);
       if (!user) return reply.code(401).send({ error: 'unauthorized' });
       return toProfile(user);
+    },
+  );
+
+  /**
+   * Borra la cuenta y todos sus datos del servidor (cascada desde users). Confirma con la contraseña o, si solo entra
+   * con Google, escribiendo su email. El administrador no puede: dejaría la instalación sin quien apruebe accesos.
+   */
+  app.delete(
+    '/',
+    {
+      config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
+      schema: {
+        tags: ['account'],
+        body: z.object({ currentPassword: z.string().min(1).max(256).optional(), confirmEmail: z.string().max(320).optional() }),
+        response: { 204: z.null(), 401: Err, 403: Err, 409: Err },
+      },
+    },
+    async (req, reply) => {
+      const [me] = await db.select(profileColumns).from(users).where(eq(users.id, req.user.sub));
+      if (!me) return reply.code(401).send({ error: 'unauthorized' });
+      if (access.isOwnerEmail(me.email)) return reply.code(409).send({ error: 'owner_account' });
+      if (me.passwordHash !== null) {
+        try {
+          await verifyCredentials(db, me.email, req.body.currentPassword ?? '');
+        } catch (err) {
+          if (err instanceof AuthError) return reply.code(403).send({ error: 'invalid_password' });
+          throw err;
+        }
+      } else if (req.body.confirmEmail?.trim().toLowerCase() !== me.email) {
+        return reply.code(403).send({ error: 'email_mismatch' });
+      }
+      // Los ficheros primero: si fallan, la cuenta sigue y se puede reintentar.
+      if (dataDir) await rm(join(dataDir, 'garmin', me.id), { recursive: true, force: true });
+      await db.transaction(async (tx) => {
+        await tx.delete(accessRequests).where(eq(accessRequests.email, me.email));
+        await tx.delete(users).where(eq(users.id, me.id));
+      });
+      reply.clearCookie(REFRESH_COOKIE, { path: '/' });
+      return reply.code(204).send(null);
     },
   );
 

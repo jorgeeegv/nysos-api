@@ -72,6 +72,8 @@ describe.skipIf(!url)('alta restringida a OWNER_EMAIL y solicitudes de acceso', 
     const res = await googleLogin('c-owner', { sub: `owner-${stamp}`, email: owner, email_verified: true });
     expect(res.headers.location).toBe('https://nysos.test/');
     ownerAuth = await bearer(res);
+    // El administrador no puede borrar su cuenta: nadie podría aprobar accesos.
+    expect((await app.inject({ method: 'DELETE', url: '/account', headers: ownerAuth, payload: {} })).statusCode).toBe(409);
     const me = (await app.inject({ method: 'GET', url: '/account/', headers: ownerAuth })).json();
     expect(me).toMatchObject({ email: owner, isAdmin: true, hasPassword: false });
     // Sin contraseña puede poner la primera sin la actual.
