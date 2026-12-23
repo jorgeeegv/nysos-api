@@ -50,7 +50,7 @@ describe.skipIf(!url)('inicio de sesión con Google', () => {
     JWT_SECRET: 'test-only-not-a-secret-test-only-not-a-secret',
     APP_ORIGIN: 'https://nysos.test',
     RP_ID: 'nysos.test',
-    RP_NAME: "NySo's",
+    RP_NAME: 'Cultus',
     TZ: 'Europe/Madrid',
     ALLOW_SIGNUP: false,
     GARMIN_MIN_SYNC_HOURS: 3,

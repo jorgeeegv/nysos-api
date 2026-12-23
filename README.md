@@ -1,6 +1,6 @@
 # nysos-api
 
-API y worker de NySo's: entrenamiento (Garmin), economía y simulador de reparto.
+API y worker de Cultus: entrenamiento (Garmin), economía y simulador de reparto.
 
 Stack: Node 26 LTS · Fastify 5 · Zod 4 · Drizzle ORM · PostgreSQL 18 · pg-boss.
 

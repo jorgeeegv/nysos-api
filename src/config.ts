@@ -11,7 +11,7 @@ const EnvSchema = z.object({
   JWT_SECRET: z.string().min(32),
   APP_ORIGIN: z.url(),
   RP_ID: z.string().min(1),
-  RP_NAME: z.string().default("NySo's"),
+  RP_NAME: z.string().default('Cultus'),
   TZ: z.string().default('Europe/Madrid'),
   /** Directory for original activity files from Garmin (mounted volume in production). */
   DATA_DIR: z.string().optional(),
