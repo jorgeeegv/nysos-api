@@ -86,6 +86,13 @@ Datos: resumen diario (pasos, FC en reposo, estrés, Body Battery, calorías, mi
 sueño (duración y puntuación), HRV nocturna y actividades, más el fichero original (ZIP con el .FIT) en `DATA_DIR`.
 Cada fila guarda el JSON original de Garmin en `raw` por si hay que remapear campos.
 
+## Reloj: Garmin o Xiaomi
+
+Cada usuario elige la marca en Cuenta › Reloj (`GET/PUT /integrations/watch`). Xiaomi no publica ninguna API para particulares: Mi Fitness
+escribe en Salud de Apple y un Atajo del iPhone lo manda a `POST /integrations/watch/ingest` con un token propio (`nyh_…`, solo se
+guarda su SHA-256). Formato: `steps` con líneas `inicio | valor` y `sleep` con líneas `inicio | fin | fase`, fechas ISO 8601 con desfase.
+Solo llegan pasos y sueño. Reenviar los últimos días es seguro: nunca baja un dato guardado ni toca los días pasados de Garmin.
+
 ## Finanzas: Atajos de iOS y avisos
 
 Los movimientos pueden entrar solos desde el iPhone con un Atajo que llama a `POST /finance/ingest`

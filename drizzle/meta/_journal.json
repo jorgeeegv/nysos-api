@@ -71,6 +71,13 @@
       "when": 1797196108749,
       "tag": "0009_push_diagnostics",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798023030297,
+      "tag": "0010_watch_settings",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,7 @@ import type { Db } from '../../db/client.js';
 import { integrations } from '../../db/schema/index.js';
 import { encryptSecret } from '../../lib/crypto.js';
 import { GarminError, GarminPersonalClient } from './garmin/client.js';
+import { watchBrand } from './watch/routes.js';
 import { syncIntegration, type SyncDeps } from './garmin/sync.js';
 
 /** La clave nunca sale de la API: la PWA solo sabe si hay una guardada y puede sustituirla. */
@@ -107,7 +108,8 @@ export const integrationRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, 
     // force=true is the manual button: it skips that interval (down to MANUAL_SYNC_FLOOR_MS) but never a running sync
     // or a Garmin cooldown (429).
     async (req, reply) => {
-      const row = await find(req.user.sub);
+      // Con otro reloj elegido no se llama a Garmin, aunque la clave siga guardada.
+      const row = (await watchBrand(db, req.user.sub)) === 'garmin' ? await find(req.user.sub) : undefined;
       if (!row) return reply.code(404).send({ error: 'garmin_not_connected' });
 
       const next = nextSyncAt(row);

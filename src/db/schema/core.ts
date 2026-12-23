@@ -110,3 +110,18 @@ export const integrations = pgTable(
   },
   (t) => [uniqueIndex('integrations_user_provider_idx').on(t.userId, t.provider)],
 );
+
+/**
+ * Reloj de cada usuario. Sin fila se asume Garmin (clave en `integrations`). Xiaomi no tiene API: los datos llegan
+ * de Salud de Apple con un Atajo de iOS que se identifica con este token (solo se guarda su SHA-256).
+ */
+export const watchSettings = pgTable('watch_settings', {
+  userId: uuid()
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  brand: text({ enum: ['garmin', 'xiaomi'] }).notNull().default('garmin'),
+  tokenHash: text().unique(),
+  tokenCreatedAt: timestamp({ withTimezone: true }),
+  /** Última vez que el Atajo envió datos válidos. */
+  lastReceivedAt: timestamp({ withTimezone: true }),
+});
