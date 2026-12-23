@@ -11,13 +11,15 @@ import { z } from 'zod';
 import { googleFromEnv, vapidFromEnv, type Env } from './config.js';
 import type { Db } from './db/client.js';
 import { authPlugin } from './modules/auth/plugin.js';
-import { authRoutes, REFRESH_COOKIE } from './modules/auth/routes.js';
+import { authRoutes } from './modules/auth/routes.js';
+import { authCookies } from './modules/auth/cookies.js';
+import { errorHandler } from './lib/errors.js';
 import { googleAuthRoutes } from './modules/auth/google/routes.js';
 import { googleProvider, type OidcProvider } from './modules/auth/google/provider.js';
 import { layoutRoutes } from './modules/layout/routes.js';
 import { accountRoutes } from './modules/account/routes.js';
 import { accessControl } from './modules/access/service.js';
-import { accessRequestRoutes } from './modules/access/routes.js';
+import { accessRequestRoutes, userAdminRoutes } from './modules/access/routes.js';
 import { financeRoutes } from './modules/finance/routes.js';
 import { financeIngestRoutes } from './modules/finance/ingest.js';
 import { goalRoutes } from './modules/goals/routes.js';
@@ -32,12 +34,19 @@ import { reminderRoutes } from './modules/reminders/routes.js';
 /** `deps` sustituye a los clientes reales de Google y Garmin (tests). */
 export async function buildServer(env: Env, db: Db, deps: { googleProvider?: OidcProvider; garminClientFactory?: SyncDeps['clientFactory'] } = {}) {
   const app = Fastify({
-    logger: { level: env.NODE_ENV === 'production' ? 'info' : 'debug', redact: ['req.headers.authorization', 'req.headers.cookie'] },
-    trustProxy: true,
+    logger: {
+      level: env.NODE_ENV === 'production' ? 'info' : 'debug',
+      redact: ['req.headers.authorization', 'req.headers.cookie'],
+      // Sin query string: en el login con Google lleva el código y el ticket de vinculación.
+      serializers: { req: (req) => ({ method: req.method, url: req.url?.split('?')[0], host: req.host, remoteAddress: req.ip }) },
+    },
+    // Solo se cree X-Forwarded-For de proxies en red privada (Caddy): el cliente no puede inventarse la IP del rate limit.
+    trustProxy: 'loopback, linklocal, uniquelocal',
   }).withTypeProvider<ZodTypeProvider>();
 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
+  app.setErrorHandler(errorHandler);
 
   await app.register(helmet);
   await app.register(cors, { origin: env.APP_ORIGIN, credentials: true });
@@ -52,7 +61,7 @@ export async function buildServer(env: Env, db: Db, deps: { googleProvider?: Oid
     transform: jsonSchemaTransform,
   });
   if (env.NODE_ENV !== 'production') await app.register(swaggerUi, { routePrefix: '/docs' });
-  await app.register(authPlugin, { secret: env.JWT_SECRET });
+  await app.register(authPlugin, { secret: env.JWT_SECRET, db });
 
   app.get('/health', { schema: { hide: true } }, async () => {
     await db.execute(sql`select 1`);
@@ -61,7 +70,9 @@ export async function buildServer(env: Env, db: Db, deps: { googleProvider?: Oid
 
   const vapid = vapidFromEnv(env);
   const access = accessControl(db, { ownerEmail: env.OWNER_EMAIL, vapid, appOrigin: env.APP_ORIGIN, log: app.log });
-  await app.register(authRoutes, { prefix: '/auth', db, allowSignup: env.ALLOW_SIGNUP, secureCookies: env.NODE_ENV === 'production', access });
+  if (env.NODE_ENV === 'production' && !env.OWNER_EMAIL) app.log.warn('OWNER_EMAIL missing: no administrator, access requests are disabled');
+  const cookies = authCookies(env.NODE_ENV === 'production');
+  await app.register(authRoutes, { prefix: '/auth', db, allowSignup: env.ALLOW_SIGNUP, cookies, access });
   const google = googleFromEnv(env);
   app.get('/auth/providers', { schema: { tags: ['auth'], response: { 200: z.object({ google: z.boolean() }) } } }, async () => ({ google: !!google }));
   if (google) {
@@ -72,14 +83,14 @@ export async function buildServer(env: Env, db: Db, deps: { googleProvider?: Oid
       redirectUri: google.redirectUri,
       appOrigin: env.APP_ORIGIN,
       encryptionKey: env.ENCRYPTION_KEY,
-      secureCookies: env.NODE_ENV === 'production',
-      refreshCookie: REFRESH_COOKIE,
+      cookies,
       access,
     });
   }
-  await app.register(accountRoutes, { prefix: '/account', db, access, dataDir: env.DATA_DIR });
+  await app.register(accountRoutes, { prefix: '/account', db, access, cookies, dataDir: env.DATA_DIR });
   await app.register(layoutRoutes, { prefix: '/account/layout', db });
   await app.register(accessRequestRoutes, { prefix: '/account/access-requests', db, access });
+  await app.register(userAdminRoutes, { prefix: '/account/users', db, access, dataDir: env.DATA_DIR });
   const notifier = { db, vapid, appOrigin: env.APP_ORIGIN, log: app.log };
   await app.register(financeRoutes, { prefix: '/finance', db, notifier });
   // Fuera del hook de sesión: lo llaman los Atajos de iOS con su propio token.

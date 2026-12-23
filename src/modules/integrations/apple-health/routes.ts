@@ -3,6 +3,7 @@ import { and, asc, eq, gte, lte, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../../db/client.js';
 import { appleHealthDaily, appleHealthTokens } from '../../../db/schema/index.js';
+import { isActiveUser } from '../../auth/service.js';
 import { bearerToken, hashToken, newToken } from '../../../lib/tokens.js';
 import { HealthPayloadError, parseHealthPayload, type DayMetrics } from './parse.js';
 
@@ -90,7 +91,7 @@ export const appleHealthIngestRoutes: FastifyPluginAsyncZod<{ db: Db }> = async 
       const token = bearerToken(req.headers.authorization, TOKEN_PREFIX);
       if (!token) return reply.code(401).send({ error: 'Falta el token de Salud (Authorization: Bearer nyh_…).' });
       const [cred] = await db.select({ userId: appleHealthTokens.userId }).from(appleHealthTokens).where(eq(appleHealthTokens.tokenHash, hashToken(token)));
-      if (!cred) return reply.code(401).send({ error: 'Token de Salud no válido. Genera otro en Cuenta › Salud del iPhone.' });
+      if (!cred || !(await isActiveUser(db, cred.userId))) return reply.code(401).send({ error: 'Token de Salud no válido. Genera otro en Cuenta › Salud del iPhone.' });
       const { userId } = cred;
 
       let parsed: DayMetrics[];

@@ -45,7 +45,8 @@ function parseGmt(v: unknown): Date | null {
 export function mapActivity(a: Json) {
   const id = a.activityId;
   const startedAt = parseGmt(a.startTimeGMT) ?? parseGmt(a.startTimeLocal);
-  if ((typeof id !== 'number' && typeof id !== 'string') || !startedAt) return null;
+  // El id acaba en una URL y en un nombre de fichero: solo cifras.
+  if (!/^\d+$/.test(String(id)) || !startedAt) return null;
   return {
     externalId: String(id),
     type: String(obj(a.activityType).typeKey ?? 'unknown'),

@@ -6,7 +6,8 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Db } from '../../../db/client.js';
 import { userIdentities, users } from '../../../db/schema/index.js';
 import { decryptSecret, encryptSecret, randomToken, sha256 } from '../../../lib/crypto.js';
-import { issueRefreshToken } from '../service.js';
+import { familyOfToken, isActiveUser, issueRefreshToken } from '../service.js';
+import type { AuthCookies } from '../cookies.js';
 import type { OidcClaims, OidcProvider } from './provider.js';
 import type { AccessControl } from '../../access/service.js';
 
@@ -15,12 +16,11 @@ import type { AccessControl } from '../../access/service.js';
  *
  * Flujo: /start → Google → /callback, que emite el mismo refresh token (cookie HttpOnly) que /auth/login y redirige
  * a la app; la app obtiene el access token con /auth/refresh como en cualquier arranque.
- * Entra una cuenta de Google ya vinculada (desde Ajustes) o cuyo email verificado coincide con el de un usuario y
- * Google es autoritativo para él (Gmail o Google Workspace). Solo OWNER_EMAIL crea usuario así; cualquier otra
- * cuenta queda como solicitud de acceso que el administrador aprueba en Ajustes.
+ * Entra una cuenta de Google ya vinculada (desde Ajustes o al aprobar su solicitud). Solo OWNER_EMAIL se vincula o crea
+ * por email, y si Google es autoritativo para él (Gmail o Workspace): el email del resto de usuarios no está verificado y
+ * lo puede haber escrito otra persona. Cualquier otra cuenta queda como solicitud que el administrador aprueba.
  */
 
-const FLOW_COOKIE = 'nysos_oidc';
 const FLOW_TTL_MS = 10 * 60_000;
 const LINK_TICKET_TTL_MS = 2 * 60_000;
 /** iOS (PWA) a veces repite el callback con el mismo código desde el navegador integrado: se reutiliza el resultado. */
@@ -36,7 +36,7 @@ interface Flow {
   exp: number;
 }
 
-export type GoogleError = 'expired' | 'cancelled' | 'google' | 'not_linked' | 'in_use' | 'pending' | 'rejected';
+export type GoogleError = 'expired' | 'cancelled' | 'google' | 'not_linked' | 'in_use' | 'pending' | 'rejected' | 'blocked';
 
 const Err = z.object({ error: z.string() });
 
@@ -46,11 +46,10 @@ export const googleAuthRoutes: FastifyPluginAsyncZod<{
   redirectUri: string;
   appOrigin: string;
   encryptionKey: string;
-  secureCookies: boolean;
-  refreshCookie: string;
+  cookies: AuthCookies;
   access: AccessControl;
 }> = async (app, opts) => {
-  const { db, provider } = opts;
+  const { db, provider, cookies } = opts;
   const seal = (data: object) => encryptSecret(JSON.stringify(data), opts.encryptionKey);
   const unseal = <T extends { exp: number }>(value: string | undefined): T | null => {
     if (!value) return null;
@@ -79,8 +78,9 @@ export const googleAuthRoutes: FastifyPluginAsyncZod<{
   };
 
   const startSession = async (req: FastifyRequest, reply: FastifyReply, userId: string) => {
+    if (!(await isActiveUser(db, userId))) return fail(reply, 'login', 'blocked');
     const rt = await issueRefreshToken(db, userId, { userAgent: req.headers['user-agent'] });
-    reply.setCookie(opts.refreshCookie, rt.token, { httpOnly: true, secure: opts.secureCookies, sameSite: 'strict', path: '/', expires: rt.expiresAt });
+    cookies.setRefresh(reply, rt.token, rt.expiresAt);
     return reply.redirect(appUrl('/'), 303);
   };
 
@@ -97,7 +97,8 @@ export const googleAuthRoutes: FastifyPluginAsyncZod<{
     // Google solo es autoritativo para el email de cuentas Gmail y Workspace; en el resto podría no ser del titular.
     const email = claims.email?.toLowerCase();
     const authoritative = claims.email_verified === true && !!email && (email.endsWith('@gmail.com') || !!claims.hd);
-    if (authoritative) {
+    // Al resto de usuarios no se les vincula por email: no está verificado. Sin OWNER_EMAIL (desarrollo) solo hay uno.
+    if (authoritative && (!opts.access.ownerEmail || opts.access.isOwnerEmail(email))) {
       const [user] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
       if (user) {
         const linked = await db
@@ -118,8 +119,12 @@ export const googleAuthRoutes: FastifyPluginAsyncZod<{
         return { userId };
       }
     }
-    if (!opts.access.ownerEmail || !email) return { error: 'not_linked' };
-    const status = await opts.access.request({ method: 'google', email, subject: claims.sub, userAgent });
+    if (!opts.access.ownerEmail || !email || claims.email_verified !== true) return { error: 'not_linked' };
+    // El email es de un usuario (o del administrador) pero Google no garantiza que sea la misma persona: no se pide acceso
+    // en su nombre, porque aprobarlo parecería legítimo. Tiene que entrar con su contraseña y vincular Google.
+    const [taken] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
+    if (taken || opts.access.isOwnerEmail(email)) return { error: 'not_linked' };
+    const status = await opts.access.request({ email, subject: claims.sub, userAgent });
     return { error: status };
   };
 
@@ -146,7 +151,10 @@ export const googleAuthRoutes: FastifyPluginAsyncZod<{
       let flow: Flow = { state: randomToken(), nonce: randomToken(), verifier: randomToken(48), mode: 'login', exp: Date.now() + FLOW_TTL_MS };
       if (req.query.ticket) {
         const ticket = unseal<{ kind: string; userId: string; exp: number }>(req.query.ticket);
-        if (ticket?.kind !== 'link') return fail(reply, 'link', 'expired');
+        // El ticket va en la URL: solo vale en el navegador que tiene abierta la sesión de quien lo pidió. Si no, un
+        // enlace enviado a otra persona vincularía su Google a la cuenta del que lo envía.
+        const session = await familyOfToken(db, cookies.readRefresh(req));
+        if (ticket?.kind !== 'link' || session?.userId !== ticket.userId) return fail(reply, 'link', 'expired');
         flow = { ...flow, mode: 'link', userId: ticket.userId };
       }
       const codeChallenge = createHash('sha256').update(flow.verifier).digest('base64url');
@@ -157,8 +165,7 @@ export const googleAuthRoutes: FastifyPluginAsyncZod<{
         req.log.error({ err }, 'google discovery failed');
         return fail(reply, flow.mode, 'google');
       }
-      // Lax: la vuelta desde accounts.google.com es una navegación entre sitios y una cookie Strict no llegaría.
-      reply.setCookie(FLOW_COOKIE, seal(flow), { httpOnly: true, secure: opts.secureCookies, sameSite: 'lax', path: '/', maxAge: FLOW_TTL_MS / 1000 });
+      cookies.setFlow(reply, seal(flow), FLOW_TTL_MS / 1000);
       return reply.redirect(url.href, 303);
     },
   );
@@ -173,11 +180,11 @@ export const googleAuthRoutes: FastifyPluginAsyncZod<{
       },
     },
     async (req, reply) => {
-      const flow = unseal<Flow>(req.cookies[FLOW_COOKIE]);
+      const flow = unseal<Flow>(cookies.readFlow(req));
       if (!flow) return fail(reply, 'login', 'expired');
       if (req.query.error) return fail(reply, flow.mode, 'cancelled');
       const { code, state } = req.query;
-      if (!code || state !== flow.state) return fail(reply, flow.mode, 'expired');
+      if (!code || !state || state !== flow.state) return fail(reply, flow.mode, 'expired');
 
       const replay = replays.get(sha256(code));
       if (replay && replay.exp > Date.now() && replay.state === flow.state) {

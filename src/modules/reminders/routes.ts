@@ -4,10 +4,11 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../db/client.js';
 import { pushSubscriptions, supplementReminders, workerHeartbeats } from '../../db/schema/index.js';
 import { pushToUser, SUPPLEMENT_REMINDERS_JOB, type Vapid } from './push.js';
+import { isPushEndpoint } from './push-hosts.js';
 import { isValidTimeZone, TIME_RE } from './schedule.js';
 
 const Subscription = z.object({
-  endpoint: z.url().max(2048).refine((u) => u.startsWith('https://'), 'endpoint must be https'),
+  endpoint: z.url().max(2048).refine(isPushEndpoint, 'endpoint must be a browser push service'),
   keys: z.object({ p256dh: z.string().min(1).max(256), auth: z.string().min(1).max(64) }),
 });
 const Reminder = z.object({
