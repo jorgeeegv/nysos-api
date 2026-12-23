@@ -42,7 +42,7 @@ export function accessControl(db: Db, opts: { ownerEmail?: string; vapid: Vapid 
         web_push: 8030,
         notification: {
           title: '🔐 Solicitud de acceso',
-          body: `${email} quiere entrar en NySo’s${method === 'google' ? ' con Google' : ''}. Pulsa para revisarla.`,
+          body: `${email} quiere entrar en Cultus${method === 'google' ? ' con Google' : ''}. Pulsa para revisarla.`,
           navigate: url.toString(),
           lang: 'es-ES',
           dir: 'ltr',

@@ -131,7 +131,7 @@ export const appleHealthIngestRoutes: FastifyPluginAsyncZod<{ db: Db }> = async 
 
       const count = (key: keyof DayMetrics) => rows.filter((r) => r[key] !== undefined).length;
       const days = { steps: count('steps'), sleep: count('sleepSeconds'), weight: count('weightKg'), restingHr: count('restingHr') };
-      return { message: `NySo's ha guardado: pasos ${days.steps} días, sueño ${days.sleep}, peso ${days.weight}, pulso ${days.restingHr}.`, days };
+      return { message: `Cultus ha guardado: pasos ${days.steps} días, sueño ${days.sleep}, peso ${days.weight}, pulso ${days.restingHr}.`, days };
     },
   );
 };

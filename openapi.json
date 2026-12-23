@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "NySo's API",
+    "title": "Cultus API",
     "version": "0.1.0"
   },
   "components": {
