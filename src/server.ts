@@ -22,14 +22,15 @@ import { financeRoutes } from './modules/finance/routes.js';
 import { financeIngestRoutes } from './modules/finance/ingest.js';
 import { goalRoutes } from './modules/goals/routes.js';
 import { simulatorRoutes } from './modules/simulator/routes.js';
+import type { SyncDeps } from './modules/integrations/garmin/sync.js';
+import { watchIngestRoutes, watchRoutes } from './modules/integrations/watch/routes.js';
 import { integrationRoutes } from './modules/integrations/routes.js';
 import { appleHealthIngestRoutes, appleHealthRoutes } from './modules/integrations/apple-health/routes.js';
 import { trainingRoutes } from './modules/training/routes.js';
 import { reminderRoutes } from './modules/reminders/routes.js';
-import { envGarminKey } from './modules/integrations/garmin/env-key.js';
 
-/** `deps.googleProvider` sustituye al cliente real de Google (tests). */
-export async function buildServer(env: Env, db: Db, deps: { googleProvider?: OidcProvider } = {}) {
+/** `deps` sustituye a los clientes reales de Google y Garmin (tests). */
+export async function buildServer(env: Env, db: Db, deps: { googleProvider?: OidcProvider; garminClientFactory?: SyncDeps['clientFactory'] } = {}) {
   const app = Fastify({
     logger: { level: env.NODE_ENV === 'production' ? 'info' : 'debug', redact: ['req.headers.authorization', 'req.headers.cookie'] },
     trustProxy: true,
@@ -88,13 +89,15 @@ export async function buildServer(env: Env, db: Db, deps: { googleProvider?: Oid
   await app.register(integrationRoutes, {
     prefix: '/integrations',
     db,
-    sync: { encryptionKey: env.ENCRYPTION_KEY, timeZone: env.TZ, dataDir: env.DATA_DIR },
+    sync: { encryptionKey: env.ENCRYPTION_KEY, timeZone: env.TZ, dataDir: env.DATA_DIR, clientFactory: deps.garminClientFactory },
     minSyncIntervalMs: env.GARMIN_MIN_SYNC_HOURS * 3600_000,
-    envKey: envGarminKey(env),
   });
   await app.register(appleHealthRoutes, { prefix: '/integrations/apple-health', db });
   // Fuera del hook de sesión: lo llama el Atajo de iOS con su propio token.
   await app.register(appleHealthIngestRoutes, { prefix: '/integrations/apple-health', db });
+  await app.register(watchRoutes, { prefix: '/integrations/watch', db });
+  // Fuera del hook de sesión: lo llama el Atajo de iOS con su propio token.
+  await app.register(watchIngestRoutes, { prefix: '/integrations/watch', db, timeZone: env.TZ });
   await app.register(trainingRoutes, { prefix: '/training', db });
   await app.register(reminderRoutes, { prefix: '/reminders', db, vapid, appOrigin: env.APP_ORIGIN });
 

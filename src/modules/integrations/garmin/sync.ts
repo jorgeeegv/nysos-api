@@ -1,4 +1,4 @@
-import { and, eq, isNull, lt, or } from 'drizzle-orm';
+import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Db } from '../../../db/client.js';
@@ -77,7 +77,10 @@ export async function syncIntegration(deps: SyncDeps, row: typeof integrations.$
       await db
         .insert(dailyHealth)
         .values({ userId: row.userId, day, ...values })
-        .onConflictDoUpdate({ target: [dailyHealth.userId, dailyHealth.day], set: { ...values, updatedAt: new Date() } });
+        .onConflictDoUpdate({ target: [dailyHealth.userId, dailyHealth.day], set: { ...values, updatedAt: new Date() },
+          // Al volver de Xiaomi a Garmin, los días pasados que registró el Xiaomi se conservan.
+          setWhere: day === today ? undefined : sql`${dailyHealth.raw} ->> 'source' is distinct from 'xiaomi'`,
+        });
       result.days++;
       await pause(200);
     }

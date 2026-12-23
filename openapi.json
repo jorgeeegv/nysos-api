@@ -4317,9 +4317,6 @@
                         "null"
                       ]
                     },
-                    "managedByDoppler": {
-                      "type": "boolean"
-                    },
                     "syncing": {
                       "type": "boolean"
                     },
@@ -4335,7 +4332,6 @@
                     "keyExpiresAt",
                     "lastSyncAt",
                     "lastError",
-                    "managedByDoppler",
                     "syncing",
                     "nextSyncAt"
                   ],
@@ -4412,9 +4408,6 @@
                         "null"
                       ]
                     },
-                    "managedByDoppler": {
-                      "type": "boolean"
-                    },
                     "syncing": {
                       "type": "boolean"
                     },
@@ -4430,7 +4423,6 @@
                     "keyExpiresAt",
                     "lastSyncAt",
                     "lastError",
-                    "managedByDoppler",
                     "syncing",
                     "nextSyncAt"
                   ],
@@ -4447,7 +4439,11 @@
                   "type": "object",
                   "properties": {
                     "error": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "garmin_key_rejected",
+                        "garmin_unavailable"
+                      ]
                     }
                   },
                   "required": [
@@ -4458,7 +4454,7 @@
               }
             }
           },
-          "409": {
+          "502": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -4466,7 +4462,11 @@
                   "type": "object",
                   "properties": {
                     "error": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "garmin_key_rejected",
+                        "garmin_unavailable"
+                      ]
                     }
                   },
                   "required": [
@@ -4486,25 +4486,6 @@
         "responses": {
           "204": {
             "description": "Default Response"
-          },
-          "409": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
           }
         }
       }
@@ -4972,6 +4953,277 @@
             }
           },
           "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/integrations/watch": {
+      "get": {
+        "tags": [
+          "integrations"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "brand": {
+                      "type": "string",
+                      "enum": [
+                        "garmin",
+                        "xiaomi"
+                      ]
+                    },
+                    "tokenCreatedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "lastReceivedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "brand",
+                    "tokenCreatedAt",
+                    "lastReceivedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "integrations"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "brand": {
+                    "type": "string",
+                    "enum": [
+                      "garmin",
+                      "xiaomi"
+                    ]
+                  }
+                },
+                "required": [
+                  "brand"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "brand": {
+                      "type": "string",
+                      "enum": [
+                        "garmin",
+                        "xiaomi"
+                      ]
+                    },
+                    "tokenCreatedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "lastReceivedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "brand",
+                    "tokenCreatedAt",
+                    "lastReceivedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/integrations/watch/token": {
+      "post": {
+        "tags": [
+          "integrations"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "brand": {
+                      "type": "string",
+                      "enum": [
+                        "garmin",
+                        "xiaomi"
+                      ]
+                    },
+                    "tokenCreatedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "lastReceivedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "token": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "brand",
+                    "tokenCreatedAt",
+                    "lastReceivedAt",
+                    "token"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/integrations/watch/ingest": {
+      "post": {
+        "tags": [
+          "integrations"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "steps": {
+                    "type": "string",
+                    "maxLength": 500000
+                  },
+                  "sleep": {
+                    "type": "string",
+                    "maxLength": 500000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "days": {
+                      "type": "number"
+                    },
+                    "skipped": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "days",
+                    "skipped"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {

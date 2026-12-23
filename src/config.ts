@@ -15,11 +15,6 @@ const EnvSchema = z.object({
   TZ: z.string().default('Europe/Madrid'),
   /** Directory for original activity files from Garmin (mounted volume in production). */
   DATA_DIR: z.string().optional(),
-  /** Optional: Garmin Personal API key managed in Doppler instead of the PWA. */
-  GARMIN_API_KEY: emptyAsUndefined(z.string().min(10).optional()),
-  GARMIN_KEY_EXPIRES_ON: emptyAsUndefined(z.iso.date().optional()),
-  /** Owner of GARMIN_API_KEY (login/email). Not needed with a single user. */
-  GARMIN_USER: emptyAsUndefined(z.string().min(1).optional()),
   /** Garmin syncs only on demand (Fitness open in the PWA) and at most once per this many hours. */
   GARMIN_MIN_SYNC_HOURS: z.coerce.number().positive().default(3),
   /** Web Push (recordatorios). Sin las dos claves la función queda desactivada. `make vapid-keys` en nysos-infra. */

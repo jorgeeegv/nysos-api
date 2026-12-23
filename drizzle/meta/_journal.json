@@ -85,6 +85,13 @@
       "when": 1798022869857,
       "tag": "0011_inicio_apple_health",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798024333068,
+      "tag": "0012_watch_settings",
+      "breakpoints": true
     }
   ]
 }
