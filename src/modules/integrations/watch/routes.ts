@@ -73,8 +73,8 @@ export const watchIngestRoutes: FastifyPluginAsyncZod<{ db: Db; timeZone: string
       const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
       if (!token.startsWith(TOKEN_PREFIX)) return reply.code(401).send({ error: 'Falta el token del reloj (Authorization: Bearer nyh_…).' });
       const [owner] = await db.select().from(watchSettings).where(eq(watchSettings.tokenHash, hashToken(token)));
-      if (!owner) return reply.code(401).send({ error: 'Token del reloj no válido: crea otro en NySo’s y pégalo en el Atajo.' });
-      if (owner.brand !== 'xiaomi') return reply.code(409).send({ error: 'En NySo’s tienes elegido Garmin. Cambia a Xiaomi en Cuenta › Reloj.' });
+      if (!owner) return reply.code(401).send({ error: 'Token del reloj no válido: crea otro en Cultus y pégalo en el Atajo.' });
+      if (owner.brand !== 'xiaomi') return reply.code(409).send({ error: 'En Cultus tienes elegido Garmin. Cambia a Xiaomi en Cuenta › Reloj.' });
 
       const { days, skipped } = parseWatchSamples(req.body);
       if (days.size === 0)

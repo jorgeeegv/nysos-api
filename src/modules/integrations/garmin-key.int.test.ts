@@ -40,7 +40,7 @@ describe.skipIf(!url)('clave de Garmin de cada usuario', () => {
       JWT_SECRET: 'test-only-not-a-secret-test-only-not-a-secret',
       APP_ORIGIN: 'http://localhost:5173',
       RP_ID: 'localhost',
-      RP_NAME: "NySo's",
+      RP_NAME: 'Cultus',
       TZ: 'Europe/Madrid',
       ALLOW_SIGNUP: false,
       GARMIN_MIN_SYNC_HOURS: 3,

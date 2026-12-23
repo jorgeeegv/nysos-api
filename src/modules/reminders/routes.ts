@@ -72,7 +72,7 @@ export const reminderRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, vap
         db,
         vapid,
         req.user.sub,
-        { web_push: 8030, notification: { title: "NySo's", body: 'Las notificaciones funcionan ✅', navigate: new URL('/fitness', appOrigin).toString(), lang: 'es-ES', silent: false } },
+        { web_push: 8030, notification: { title: 'Cultus', body: 'Las notificaciones funcionan ✅', navigate: new URL('/fitness', appOrigin).toString(), lang: 'es-ES', silent: false } },
         req.log,
       );
       return { sent, results };

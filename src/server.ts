@@ -48,7 +48,7 @@ export async function buildServer(env: Env, db: Db, deps: { googleProvider?: Oid
     if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
   });
   await app.register(swagger, {
-    openapi: { openapi: '3.1.0', info: { title: "NySo's API", version: '0.1.0' } },
+    openapi: { openapi: '3.1.0', info: { title: 'Cultus API', version: '0.1.0' } },
     transform: jsonSchemaTransform,
   });
   if (env.NODE_ENV !== 'production') await app.register(swaggerUi, { routePrefix: '/docs' });
