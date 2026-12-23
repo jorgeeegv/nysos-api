@@ -3,7 +3,8 @@ import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../db/client.js';
 import { accounts, budgets, categories, financeIngestTokens, financeNotifySettings, transactions } from '../../db/schema/index.js';
-import { hashToken, newIngestToken } from './ingest.js';
+import { hashToken } from '../../lib/tokens.js';
+import { newIngestToken } from './ingest.js';
 import { afterTransactionInBackground, getNotifySettings, type Notifier } from './notify.js';
 
 const Currency = z.string().length(3).toUpperCase().default('EUR');

@@ -134,7 +134,7 @@ describe.skipIf(!url)('ajustes de cuenta y sesión persistente', () => {
     expect(await get()).toBeNull();
     expect((await put([{ id: 'finanzas', enabled: false, blocks: [] }])).statusCode).toBe(422);
     expect((await put([{ id: 'finanzas', enabled: true, blocks: ['simulador'] }])).statusCode).toBe(200);
-    expect(await get()).toMatchObject({ home: 'finanzas', sections: [{ id: 'finanzas', enabled: true, blocks: ['simulador'] }, { id: 'objetivos', enabled: false }, { id: 'fitness', enabled: false }] });
+    expect(await get()).toMatchObject({ home: 'finanzas', sections: [{ id: 'finanzas', enabled: true, blocks: ['simulador'] }, { id: 'inicio', enabled: false }, { id: 'objetivos', enabled: false }, { id: 'fitness', enabled: false }] });
   });
 
   it('borrar la cuenta pide confirmación y elimina también sus movimientos', async () => {

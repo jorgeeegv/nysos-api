@@ -23,6 +23,7 @@ import { financeIngestRoutes } from './modules/finance/ingest.js';
 import { goalRoutes } from './modules/goals/routes.js';
 import { simulatorRoutes } from './modules/simulator/routes.js';
 import { integrationRoutes } from './modules/integrations/routes.js';
+import { appleHealthIngestRoutes, appleHealthRoutes } from './modules/integrations/apple-health/routes.js';
 import { trainingRoutes } from './modules/training/routes.js';
 import { reminderRoutes } from './modules/reminders/routes.js';
 import { envGarminKey } from './modules/integrations/garmin/env-key.js';
@@ -91,6 +92,9 @@ export async function buildServer(env: Env, db: Db, deps: { googleProvider?: Oid
     minSyncIntervalMs: env.GARMIN_MIN_SYNC_HOURS * 3600_000,
     envKey: envGarminKey(env),
   });
+  await app.register(appleHealthRoutes, { prefix: '/integrations/apple-health', db });
+  // Fuera del hook de sesión: lo llama el Atajo de iOS con su propio token.
+  await app.register(appleHealthIngestRoutes, { prefix: '/integrations/apple-health', db });
   await app.register(trainingRoutes, { prefix: '/training', db });
   await app.register(reminderRoutes, { prefix: '/reminders', db, vapid, appOrigin: env.APP_ORIGIN });
 

@@ -5,6 +5,8 @@ import { z } from 'zod';
  * Añadir una sección o un bloque aquí no necesita migración: `normalizeLayout` completa lo guardado al leerlo.
  */
 export const CATALOG = {
+  /** Resumen del resto de secciones activas. */
+  inicio: [],
   objetivos: [],
   finanzas: ['ingesta', 'simulador'],
   fitness: ['rutina', 'suplementos', 'salud'],
