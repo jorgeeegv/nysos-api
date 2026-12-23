@@ -49,7 +49,7 @@ Ningún secreto vive en este repo ni en ficheros `.env`. Todos se gestionan en D
 | `JWT_SECRET` | ≥ 32 caracteres (`openssl rand -base64 48`) |
 | `APP_ORIGIN` | Origen de la PWA (CORS) |
 | `RP_ID` / `RP_NAME` | WebAuthn (dominio de la app) |
-| `OWNER_EMAIL` | Email del administrador. Solo él puede crear usuario (registro o Google); el resto de intentos quedan como solicitudes de acceso que aprueba en Ajustes |
+| `OWNER_EMAIL` | Email del administrador. Solo él puede crear usuario (con Google, o con contraseña si es el primero y `ALLOW_SIGNUP=true`); el resto pide acceso con Google y él lo aprueba en Cuenta |
 | `ALLOW_SIGNUP` | Solo sin `OWNER_EMAIL` (desarrollo): `true` hasta crear el primer usuario |
 | `DATA_DIR` | Carpeta para ficheros de actividad de Garmin (opcional; en local `./data`) |
 | `GARMIN_MIN_SYNC_HOURS` | Horas mínimas entre sincronizaciones con Garmin (por defecto `3`) |

@@ -11,9 +11,12 @@ const REQUEST_PUSH_TTL_S = 24 * 3600;
 
 type Log = { info: (o: object, m?: string) => void; warn: (o: object, m?: string) => void };
 
-export type AccessRequestInput =
-  | { method: 'google'; email: string; subject: string; userAgent?: string | null }
-  | { method: 'password'; email: string; passwordHash: string; userAgent?: string | null };
+/**
+ * Solo Google, que verifica el email. Las solicitudes antiguas con contraseña (email sin verificar, la clave la pudo elegir
+ * cualquiera) ya no se crean, no se muestran y no se pueden aprobar.
+ */
+export type AccessRequestInput = { email: string; subject: string; userAgent?: string | null };
+const viaGoogle = eq(accessRequests.method, 'google');
 
 export type AccessOutcome = 'pending' | 'rejected';
 
@@ -31,7 +34,7 @@ export interface AccessControl {
 export function accessControl(db: Db, opts: { ownerEmail?: string; vapid: Vapid | null; appOrigin: string; log: Log }): AccessControl {
   const ownerEmail = opts.ownerEmail?.toLowerCase() ?? null;
 
-  const notifyOwner = async (id: string, email: string, method: AccessRequestInput['method']) => {
+  const notifyOwner = async (id: string, email: string) => {
     if (!ownerEmail || !opts.vapid) return;
     const [owner] = await db.select({ id: users.id }).from(users).where(eq(users.email, ownerEmail));
     if (!owner) {
@@ -48,7 +51,7 @@ export function accessControl(db: Db, opts: { ownerEmail?: string; vapid: Vapid 
         web_push: 8030,
         notification: {
           title: '🔐 Solicitud de acceso',
-          body: `${email} quiere entrar en Cultus${method === 'google' ? ' con Google' : ''}. Pulsa para revisarla.`,
+          body: `${email} quiere entrar en Cultus con Google. Pulsa para revisarla.`,
           navigate: url.toString(),
           lang: 'es-ES',
           dir: 'ltr',
@@ -61,8 +64,8 @@ export function accessControl(db: Db, opts: { ownerEmail?: string; vapid: Vapid 
     );
     opts.log.info({ requestId: id, sent: res.sent, removed: res.removed }, 'access request push sent');
   };
-  const notifyInBackground = (id: string, email: string, method: AccessRequestInput['method']) =>
-    void notifyOwner(id, email, method).catch((err: unknown) => opts.log.warn({ err }, 'access request push failed'));
+  const notifyInBackground = (id: string, email: string) =>
+    void notifyOwner(id, email).catch((err: unknown) => opts.log.warn({ err }, 'access request push failed'));
 
   return {
     ownerEmail,
@@ -76,8 +79,7 @@ export function accessControl(db: Db, opts: { ownerEmail?: string; vapid: Vapid 
 
     async request(input) {
       const email = input.email.toLowerCase();
-      const key = input.method === 'google' ? `google:${input.subject}` : `password:${email}`;
-      const passwordHash = input.method === 'password' ? input.passwordHash : null;
+      const key = `google:${input.subject}`;
       const userAgent = input.userAgent?.slice(0, 512) ?? null;
 
       const [existing] = await db.select().from(accessRequests).where(eq(accessRequests.key, key));
@@ -86,24 +88,24 @@ export function accessControl(db: Db, opts: { ownerEmail?: string; vapid: Vapid 
         // Pendiente (o aprobada cuyo usuario se borró después): vuelve a pendiente con los datos del último intento.
         await db
           .update(accessRequests)
-          .set({ status: 'pending', email, passwordHash, userAgent, attempts: existing.attempts + 1, lastAttemptAt: new Date(), decidedAt: null })
+          .set({ status: 'pending', email, userAgent, attempts: existing.attempts + 1, lastAttemptAt: new Date(), decidedAt: null })
           .where(eq(accessRequests.id, existing.id));
         // Repetir el intento no vuelve a avisar; volver a pedir acceso tras haberlo tenido, sí.
-        if (existing.status === 'approved') notifyInBackground(existing.id, email, input.method);
+        if (existing.status === 'approved') notifyInBackground(existing.id, email);
         return 'pending';
       }
 
-      const [{ value: pending } = { value: 0 }] = await db.select({ value: count() }).from(accessRequests).where(eq(accessRequests.status, 'pending'));
+      const [{ value: pending } = { value: 0 }] = await db.select({ value: count() }).from(accessRequests).where(and(viaGoogle, eq(accessRequests.status, 'pending')));
       if (pending >= MAX_PENDING_REQUESTS) {
         opts.log.warn({ pending }, 'access request dropped: too many pending');
         return 'pending';
       }
       const inserted = await db
         .insert(accessRequests)
-        .values({ key, method: input.method, email, subject: input.method === 'google' ? input.subject : null, passwordHash, userAgent })
+        .values({ key, method: 'google', email, subject: input.subject, userAgent })
         .onConflictDoNothing()
         .returning({ id: accessRequests.id });
-      if (inserted[0]) notifyInBackground(inserted[0].id, email, input.method);
+      if (inserted[0]) notifyInBackground(inserted[0].id, email);
       return 'pending';
     },
   };
@@ -124,7 +126,7 @@ export async function listAccessRequests(db: Db, statuses: ('pending' | 'approve
       decidedAt: accessRequests.decidedAt,
     })
     .from(accessRequests)
-    .where(inArray(accessRequests.status, statuses))
+    .where(and(viaGoogle, inArray(accessRequests.status, statuses)))
     .orderBy(asc(accessRequests.status), desc(accessRequests.lastAttemptAt))
     .limit(100);
 }
@@ -154,24 +156,21 @@ async function approveInTransaction(db: Db, id: string) {
     const [req] = await tx
       .select()
       .from(accessRequests)
-      .where(and(eq(accessRequests.id, id), inArray(accessRequests.status, ['pending', 'rejected'])))
+      .where(and(eq(accessRequests.id, id), viaGoogle, inArray(accessRequests.status, ['pending', 'rejected'])))
       .for('update');
-    if (!req) throw new DecisionFailure('not_found');
+    if (!req?.subject) throw new DecisionFailure('not_found');
 
     const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.email, req.email));
     // Aprobar un alta nunca da acceso a una cuenta que ya existe: su dueño vincula Google desde Cuenta › Seguridad.
     if (user) throw new DecisionFailure('email_taken');
-    const [created] = await tx.insert(users).values({ email: req.email, passwordHash: req.passwordHash }).returning({ id: users.id });
-    const userId = created!.id;
-    if (req.method === 'google' && req.subject) {
-      const linked = await tx
-        .insert(userIdentities)
-        .values({ userId, provider: 'google', subject: req.subject, email: req.email })
-        .onConflictDoNothing()
-        .returning({ id: userIdentities.id });
-      // Esa cuenta de Google ya es de otro usuario.
-      if (linked.length === 0) throw new DecisionFailure('email_taken');
-    }
+    const [created] = await tx.insert(users).values({ email: req.email, passwordHash: null }).returning({ id: users.id });
+    const linked = await tx
+      .insert(userIdentities)
+      .values({ userId: created!.id, provider: 'google', subject: req.subject, email: req.email })
+      .onConflictDoNothing()
+      .returning({ id: userIdentities.id });
+    // Esa cuenta de Google ya es de otro usuario.
+    if (linked.length === 0) throw new DecisionFailure('email_taken');
     await tx.update(accessRequests).set({ status: 'approved', decidedAt: new Date(), passwordHash: null }).where(eq(accessRequests.id, req.id));
   });
 }

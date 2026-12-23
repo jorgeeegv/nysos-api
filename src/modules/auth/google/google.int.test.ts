@@ -60,8 +60,8 @@ describe.skipIf(!url)('inicio de sesión con Google', () => {
 
   const headers = () => ({ 'x-forwarded-for': `10.1.0.${++ip}` });
   /** Inicia el flujo y devuelve la cookie del flujo y el state que Google devolvería. */
-  const start = async (query = '') => {
-    const res = await app.inject({ method: 'GET', url: `/auth/google/start${query}`, headers: headers() });
+  const start = async (query = '', cookies: Record<string, string> = {}) => {
+    const res = await app.inject({ method: 'GET', url: `/auth/google/start${query}`, headers: headers(), cookies });
     expect(res.statusCode).toBe(303);
     const flow = res.cookies.find((c) => c.name === 'nysos_oidc');
     return { res, flow, state: flow ? new URL(res.headers.location!).searchParams.get('state')! : '' };
@@ -72,9 +72,9 @@ describe.skipIf(!url)('inicio de sesión con Google', () => {
       url: `/auth/google/callback?${new URLSearchParams(params)}`,
       headers: { ...headers(), ...extra, ...(flowCookie ? { cookie: `nysos_oidc=${flowCookie}` } : {}) },
     });
-  const accessToken = async () => {
+  const login = async () => {
     const res = await app.inject({ method: 'POST', url: '/auth/login', headers: headers(), payload: { email: gmail, password } });
-    return res.json<{ accessToken: string }>().accessToken;
+    return { token: res.json<{ accessToken: string }>().accessToken, rt: res.cookies.find((c) => c.name === 'nysos_rt')!.value };
   };
 
   beforeAll(async () => {
@@ -138,13 +138,13 @@ describe.skipIf(!url)('inicio de sesión con Google', () => {
   });
 
   it('Ajustes: estado, vincular otra cuenta con ticket, impedir duplicados y desvincular', async () => {
-    const token = await accessToken();
+    const { token, rt } = await login();
     const auth = { authorization: `Bearer ${token}` };
     expect((await app.inject({ method: 'GET', url: '/auth/google/identity', headers: auth })).json()).toEqual({ linked: true, email: gmail });
 
     const { url: linkUrl } = (await app.inject({ method: 'POST', url: '/auth/google/link', headers: auth })).json<{ url: string }>();
     expect(linkUrl).toMatch(/^\/api\/auth\/google\/start\?ticket=/);
-    const { flow, state } = await start(linkUrl.replace('/api/auth/google/start', ''));
+    const { flow, state } = await start(linkUrl.replace('/api/auth/google/start', ''), { nysos_rt: rt });
     google.codes.set('c-link', { sub: `work-${stamp}`, email: `jorge@empresa-${stamp}.test`, email_verified: false });
     const linked = await callback(flow!.value, { code: 'c-link', state });
     expect(linked.headers.location).toBe('https://nysos.test/cuenta?google=linked');

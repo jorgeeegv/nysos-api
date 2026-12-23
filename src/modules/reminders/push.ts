@@ -2,6 +2,7 @@ import { and, eq, inArray, ne, or, isNull } from 'drizzle-orm';
 import { sendNotification, WebPushError, type PushSubscription } from 'web-push';
 import type { Db } from '../../db/client.js';
 import { pushSubscriptions, supplementReminders, workerHeartbeats } from '../../db/schema/index.js';
+import { isPushEndpoint } from './push-hosts.js';
 import { dueDay, reminderPayload } from './schedule.js';
 
 export const SUPPLEMENT_REMINDERS_JOB = 'supplement-reminders';
@@ -37,6 +38,12 @@ export async function pushToUser(db: Db, vapid: Vapid, userId: string, payload: 
   const results: PushResult[] = [];
   const body = JSON.stringify(payload);
   for (const s of subs) {
+    if (!isPushEndpoint(s.endpoint)) {
+      // Guardada antes de limitar los hosts: no se llama.
+      removed++;
+      await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, s.id));
+      continue;
+    }
     const host = new URL(s.endpoint).host;
     const target: PushSubscription = { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } };
     const now = new Date();

@@ -4,6 +4,7 @@ import { eq, inArray, like } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { createDb } from '../../db/client.js';
 import { accessRequests, pushSubscriptions, userIdentities, users } from '../../db/schema/index.js';
+import { hashPassword } from '../auth/service.js';
 import { buildServer } from '../../server.js';
 import type { Env } from '../../config.js';
 import type { OidcClaims, OidcProvider } from '../auth/google/provider.js';
@@ -88,14 +89,17 @@ describe.skipIf(!url)('alta restringida a OWNER_EMAIL y solicitudes de acceso', 
     expect(pw.statusCode).toBe(204);
   });
 
-  it('el registro con contraseña de otro email queda pendiente (aunque ALLOW_SIGNUP=true) y el del owner ya no vale', async () => {
-    const res = await app.inject({ method: 'POST', url: '/auth/register', headers: headers(), payload: { email: `ana@${domain}`, password: 'contraseña-de-ana' } });
-    expect(res.statusCode).toBe(202);
-    expect(res.json()).toEqual({ status: 'pending' });
-    expect(res.cookies.find((c) => c.name === 'nysos_rt')).toBeUndefined();
-    const again = await app.inject({ method: 'POST', url: '/auth/register', headers: headers(), payload: { email: owner, password: 'otra-contraseña-1' } });
-    expect(again.statusCode).toBe(403);
-    expect(await db.select().from(users).where(eq(users.email, `ana@${domain}`))).toHaveLength(0);
+  it('con contraseña no se crean usuarios ni solicitudes, y una solicitud antigua así no se ve ni se aprueba', async () => {
+    for (const email of [`ana@${domain}`, owner])
+      expect((await app.inject({ method: 'POST', url: '/auth/register', headers: headers(), payload: { email, password: 'contraseña-de-ana' } })).statusCode).toBe(403);
+    expect(await db.select().from(accessRequests).where(eq(accessRequests.email, `ana@${domain}`))).toHaveLength(0);
+    const [old] = await db
+      .insert(accessRequests)
+      .values({ key: `password:old@${domain}`, method: 'password', email: `old@${domain}`, passwordHash: 'x' })
+      .returning({ id: accessRequests.id });
+    expect((await app.inject({ method: 'POST', url: `/account/access-requests/${old!.id}/approve`, headers: ownerAuth })).statusCode).toBe(404);
+    // Un usuario normal con contraseña para los casos siguientes.
+    await db.insert(users).values({ email: `ana@${domain}`, passwordHash: await hashPassword('contraseña-de-ana') });
   });
 
   it('Google de un desconocido: solicitud pendiente, sin sesión; repetir no duplica', async () => {
@@ -112,11 +116,9 @@ describe.skipIf(!url)('alta restringida a OWNER_EMAIL y solicitudes de acceso', 
     const list = await app.inject({ method: 'GET', url: '/account/access-requests', headers: ownerAuth });
     expect(list.statusCode).toBe(200);
     const mine = list.json<{ id: string; email: string; method: string }[]>().filter((r) => r.email.includes(String(stamp)));
-    expect(mine.map((r) => r.method).sort()).toEqual(['google', 'password']);
+    expect(mine.map((r) => r.method).sort()).toEqual(['google']);
 
-    // Un usuario normal (Ana, tras aprobarla) no puede.
-    const ana = mine.find((r) => r.method === 'password')!;
-    expect((await app.inject({ method: 'POST', url: `/account/access-requests/${ana.id}/approve`, headers: ownerAuth })).statusCode).toBe(204);
+    // Un usuario normal no puede.
     const login = await app.inject({ method: 'POST', url: '/auth/login', headers: headers(), payload: { email: `ana@${domain}`, password: 'contraseña-de-ana' } });
     expect(login.statusCode).toBe(200);
     const anaAuth = { authorization: `Bearer ${login.json<{ accessToken: string }>().accessToken}` };
@@ -158,7 +160,7 @@ describe.skipIf(!url)('alta restringida a OWNER_EMAIL y solicitudes de acceso', 
 
   it('avisa al administrador una vez por solicitud, y otra si quien tuvo acceso lo vuelve a pedir', async () => {
     const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.email, owner));
-    await db.insert(pushSubscriptions).values({ userId: admin!.id, endpoint: `https://push.test/${stamp}`, p256dh: 'p', auth: 'a' });
+    await db.insert(pushSubscriptions).values({ userId: admin!.id, endpoint: `https://web.push.apple.com/${stamp}`, p256dh: 'p', auth: 'a' });
     sendNotification.mockClear();
     const claims = { sub: `noa-${stamp}`, email: `noa.${stamp}@gmail.com`, email_verified: true };
     await googleLogin('c-noa', claims);
