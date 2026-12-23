@@ -52,15 +52,13 @@ Ningún secreto vive en este repo ni en ficheros `.env`. Todos se gestionan en D
 | `OWNER_EMAIL` | Email del administrador. Solo él puede crear usuario (registro o Google); el resto de intentos quedan como solicitudes de acceso que aprueba en Ajustes |
 | `ALLOW_SIGNUP` | Solo sin `OWNER_EMAIL` (desarrollo): `true` hasta crear el primer usuario |
 | `DATA_DIR` | Carpeta para ficheros de actividad de Garmin (opcional; en local `./data`) |
-| `GARMIN_API_KEY` | Opcional: clave de la Garmin Personal API gestionada en Doppler (`make garmin-key` en nysos-infra) |
-| `GARMIN_KEY_EXPIRES_ON` | Opcional: caducidad de la clave (`YYYY-MM-DD`), se muestra en la PWA |
-| `GARMIN_USER` | Opcional: login del dueño de la clave; no hace falta si solo hay un usuario |
 | `GARMIN_MIN_SYNC_HOURS` | Horas mínimas entre sincronizaciones con Garmin (por defecto `3`) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Opcional: inicio de sesión con Google (cliente OAuth «Aplicación web»). Sin ellas no aparece el botón |
 | `GOOGLE_REDIRECT_URI` | Opcional: por defecto `APP_ORIGIN/api/auth/google/callback` (debe coincidir con la registrada en Google) |
 | `PORT`, `TZ`, `NODE_ENV` | No secretos, con valor por defecto |
 
-La clave de Garmin se guarda siempre cifrada con AES-256-GCM (`ENCRYPTION_KEY`), venga de Doppler o de la PWA.
+La clave de Garmin es de cada usuario: la añade en la PWA y se guarda cifrada con AES-256-GCM (`ENCRYPTION_KEY`). No es un hash
+porque la API necesita recuperarla para pedir tokens a Garmin. Ningún endpoint la devuelve.
 En CI solo se usan valores ficticios de test.
 
 ## Convenciones
@@ -77,12 +75,9 @@ En CI solo se usan valores ficticios de test.
 
 ## Garmin
 
-1. Crea tu clave en Garmin Connect web, en Personal API Key (elige caducidad; solo se muestra una vez).
-2. Guárdala de una de estas dos formas:
-   - **Doppler** (recomendado): `make garmin-key` en nysos-infra. Al arrancar, la API la asocia a tu usuario
-     (o al de `GARMIN_USER`), la cifra en la BD; el backfill de 30 días se hace la primera vez que abras Fitness. Si la rotas en Doppler, basta con
-     reiniciar la API. Mientras exista `GARMIN_API_KEY`, la PWA no permite cambiarla ni desconectarla (409).
-   - **PWA** (Entreno, Conectar Garmin): la API la valida pidiendo un token, la cifra y lanza el backfill.
+1. Cada usuario crea su clave en <https://connect.garmin.com/app/settings/personalApiToken> (elige caducidad; solo se muestra una vez).
+2. La pega en la PWA (Cuenta › Garmin). La API la valida pidiendo un token (`PUT /integrations/garmin`), la cifra y lanza el
+   backfill de 30 días. Para cambiarla se repite el mismo paso; si la nueva no vale, se conserva la anterior.
 3. Después solo se sincroniza **bajo demanda**: la PWA llama a `POST /integrations/garmin/sync` al abrir Fitness con la app
    visible, y la API solo llama a Garmin si la última sincronización tiene más de `GARMIN_MIN_SYNC_HOURS` (3 h). Cada pasada
    pide los últimos 3 días. Hay una sola sincronización a la vez por cuenta y, tras un 429, se respeta el `Retry-After` (o 1 h).
