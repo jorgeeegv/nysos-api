@@ -61,6 +61,7 @@ export async function buildServer(env: Env, db: Db, deps: { googleProvider?: Oid
 
   const vapid = vapidFromEnv(env);
   const access = accessControl(db, { ownerEmail: env.OWNER_EMAIL, vapid, appOrigin: env.APP_ORIGIN, log: app.log });
+  if (env.NODE_ENV === 'production' && !env.OWNER_EMAIL) app.log.warn('OWNER_EMAIL missing: no administrator, access requests are disabled');
   await app.register(authRoutes, { prefix: '/auth', db, allowSignup: env.ALLOW_SIGNUP, secureCookies: env.NODE_ENV === 'production', access });
   const google = googleFromEnv(env);
   app.get('/auth/providers', { schema: { tags: ['auth'], response: { 200: z.object({ google: z.boolean() }) } } }, async () => ({ google: !!google }));

@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { eq, inArray, like } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { createDb } from '../../db/client.js';
-import { accessRequests, userIdentities, users } from '../../db/schema/index.js';
+import { accessRequests, pushSubscriptions, userIdentities, users } from '../../db/schema/index.js';
 import { buildServer } from '../../server.js';
 import type { Env } from '../../config.js';
 import type { OidcClaims, OidcProvider } from '../auth/google/provider.js';
+
+const sendNotification = vi.hoisted(() => vi.fn<(target: unknown, body: string, options: { TTL: number }) => Promise<{ statusCode: number }>>(async () => ({ statusCode: 201 })));
+vi.mock('web-push', async (original) => ({ ...(await original<typeof import('web-push')>()), sendNotification }));
 
 const url = process.env.DATABASE_URL;
 
@@ -57,6 +60,8 @@ describe.skipIf(!url)('alta restringida a OWNER_EMAIL y solicitudes de acceso', 
       GOOGLE_CLIENT_ID: 'test.apps.googleusercontent.com',
       GOOGLE_CLIENT_SECRET: 'test-only-secret',
       OWNER_EMAIL: owner.toUpperCase(),
+      VAPID_PUBLIC_KEY: 'test-public',
+      VAPID_PRIVATE_KEY: 'test-private',
     } satisfies Env;
     app = await buildServer(env, db, { googleProvider: provider });
   });
@@ -135,15 +140,69 @@ describe.skipIf(!url)('alta restringida a OWNER_EMAIL y solicitudes de acceso', 
   });
 
   it('rechazar: el siguiente intento ve «denegado» y no reabre la solicitud', async () => {
-    await googleLogin('c-eva', { sub: `eva-${stamp}`, email: `eva@${domain}` });
+    await googleLogin('c-eva', { sub: `eva-${stamp}`, email: `eva@${domain}`, email_verified: true });
     const [eva] = await db.select().from(accessRequests).where(eq(accessRequests.key, `google:eva-${stamp}`));
     expect((await app.inject({ method: 'POST', url: `/account/access-requests/${eva!.id}/reject`, headers: ownerAuth })).statusCode).toBe(204);
-    const res = await googleLogin('c-eva-2', { sub: `eva-${stamp}`, email: `eva@${domain}` });
+    const res = await googleLogin('c-eva-2', { sub: `eva-${stamp}`, email: `eva@${domain}`, email_verified: true });
     expect(res.headers.location).toBe('https://nysos.test/?auth_error=google_rejected');
     const all = (await app.inject({ method: 'GET', url: '/account/access-requests?status=all', headers: ownerAuth })).json<{ id: string; status: string }[]>();
     expect(all.find((r) => r.id === eva!.id)?.status).toBe('rejected');
     const pending = (await app.inject({ method: 'GET', url: '/account/access-requests', headers: ownerAuth })).json<{ id: string }[]>();
     expect(pending.map((r) => r.id)).not.toContain(eva!.id);
+    // Una denegada se puede permitir después.
+    expect((await app.inject({ method: 'POST', url: `/account/access-requests/${eva!.id}/approve`, headers: ownerAuth })).statusCode).toBe(204);
+    const back = await googleLogin('c-eva-3', { sub: `eva-${stamp}`, email: `eva@${domain}`, email_verified: true });
+    expect(back.headers.location).toBe('https://nysos.test/');
     await db.delete(accessRequests).where(inArray(accessRequests.id, [eva!.id]));
+  });
+
+  it('avisa al administrador una vez por solicitud, y otra si quien tuvo acceso lo vuelve a pedir', async () => {
+    const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.email, owner));
+    await db.insert(pushSubscriptions).values({ userId: admin!.id, endpoint: `https://push.test/${stamp}`, p256dh: 'p', auth: 'a' });
+    sendNotification.mockClear();
+    const claims = { sub: `noa-${stamp}`, email: `noa.${stamp}@gmail.com`, email_verified: true };
+    await googleLogin('c-noa', claims);
+    await vi.waitFor(() => expect(sendNotification).toHaveBeenCalledTimes(1));
+    const [, body, options] = sendNotification.mock.calls[0]!;
+    const { notification } = JSON.parse(body) as { notification: { body: string; navigate: string } };
+    expect(notification.body).toContain(claims.email);
+    expect(notification.navigate).toBe('https://nysos.test/cuenta#solicitudes');
+    expect(options.TTL).toBe(24 * 3600);
+    await googleLogin('c-noa-2', claims);
+
+    const [noa] = await db.select().from(accessRequests).where(eq(accessRequests.key, `google:${claims.sub}`));
+    await app.inject({ method: 'POST', url: `/account/access-requests/${noa!.id}/approve`, headers: ownerAuth });
+    await db.delete(users).where(eq(users.email, claims.email));
+    expect((await googleLogin('c-noa-3', claims)).headers.location).toContain('google_pending');
+    // Dos en total: el segundo intento (aún pendiente) no avisó.
+    await vi.waitFor(() => expect(sendNotification).toHaveBeenCalledTimes(2));
+  });
+
+  it('una cuenta de Google con el email de otro usuario, o sin verificar, no puede pedir acceso', async () => {
+    for (const [code, claims] of [
+      ['c-fake-ana', { sub: `fake-ana-${stamp}`, email: `ana@${domain}`, email_verified: true }],
+      ['c-fake-owner', { sub: `fake-owner-${stamp}`, email: owner, email_verified: false }],
+      ['c-unverified', { sub: `unverified-${stamp}`, email: `leo@${domain}`, email_verified: false }],
+    ] as const) {
+      expect((await googleLogin(code, claims)).headers.location).toBe('https://nysos.test/?auth_error=google_not_linked');
+      expect(await db.select().from(accessRequests).where(eq(accessRequests.key, `google:${claims.sub}`))).toHaveLength(0);
+    }
+    // Una solicitud anterior a que existiera el usuario tampoco da acceso a su cuenta.
+    const [old] = await db
+      .insert(accessRequests)
+      .values({ key: `google:old-${stamp}`, method: 'google', email: `ana@${domain}`, subject: `old-${stamp}` })
+      .returning({ id: accessRequests.id });
+    expect((await app.inject({ method: 'POST', url: `/account/access-requests/${old!.id}/approve`, headers: ownerAuth })).statusCode).toBe(409);
+    expect(await db.select().from(userIdentities).where(eq(userIdentities.subject, `old-${stamp}`))).toHaveLength(0);
+  });
+
+  it('una solicitud pendiente no da acceso a ningún recurso', async () => {
+    const res = await googleLogin('c-sara', { sub: `sara-${stamp}`, email: `sara.${stamp}@gmail.com`, email_verified: true });
+    expect(res.headers.location).toBe('https://nysos.test/?auth_error=google_pending');
+    expect(await db.select().from(users).where(eq(users.email, `sara.${stamp}@gmail.com`))).toHaveLength(0);
+    expect((await app.inject({ method: 'POST', url: '/auth/refresh' })).statusCode).toBe(401);
+    for (const path of ['/account/', '/account/layout', '/finance/accounts', '/goals/', '/integrations/garmin', '/reminders/supplements']) {
+      expect((await app.inject({ method: 'GET', url: path })).statusCode, path).toBe(401);
+    }
   });
 });

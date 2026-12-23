@@ -1,10 +1,13 @@
-import { and, count, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { accessRequests, userIdentities, users } from '../../db/schema/index.js';
 import { pushToUser, type Vapid } from '../reminders/push.js';
 
 /** Tope de solicitudes pendientes: evita que alguien llene la tabla (o el móvil de avisos) con altas falsas. */
 export const MAX_PENDING_REQUESTS = 50;
+
+/** Un aviso de acceso sigue siendo útil al día siguiente (el móvil del administrador puede estar apagado). */
+const REQUEST_PUSH_TTL_S = 24 * 3600;
 
 type Log = { info: (o: object, m?: string) => void; warn: (o: object, m?: string) => void };
 
@@ -28,13 +31,16 @@ export interface AccessControl {
 export function accessControl(db: Db, opts: { ownerEmail?: string; vapid: Vapid | null; appOrigin: string; log: Log }): AccessControl {
   const ownerEmail = opts.ownerEmail?.toLowerCase() ?? null;
 
-  const notifyOwner = async (email: string, method: AccessRequestInput['method']) => {
+  const notifyOwner = async (id: string, email: string, method: AccessRequestInput['method']) => {
     if (!ownerEmail || !opts.vapid) return;
     const [owner] = await db.select({ id: users.id }).from(users).where(eq(users.email, ownerEmail));
-    if (!owner) return;
+    if (!owner) {
+      opts.log.warn({ requestId: id }, 'access request without owner account: nobody to notify');
+      return;
+    }
     const url = new URL('/cuenta', opts.appOrigin);
     url.hash = 'solicitudes';
-    await pushToUser(
+    const res = await pushToUser(
       db,
       opts.vapid,
       owner.id,
@@ -46,12 +52,17 @@ export function accessControl(db: Db, opts: { ownerEmail?: string; vapid: Vapid 
           navigate: url.toString(),
           lang: 'es-ES',
           dir: 'ltr',
-          tag: 'access-request',
+          // Una etiqueta por solicitud: con la misma, un aviso sustituiría al anterior sin leer.
+          tag: `access-request-${id}`,
         },
       },
       opts.log,
+      { ttlSeconds: REQUEST_PUSH_TTL_S },
     );
+    opts.log.info({ requestId: id, sent: res.sent, removed: res.removed }, 'access request push sent');
   };
+  const notifyInBackground = (id: string, email: string, method: AccessRequestInput['method']) =>
+    void notifyOwner(id, email, method).catch((err: unknown) => opts.log.warn({ err }, 'access request push failed'));
 
   return {
     ownerEmail,
@@ -77,6 +88,8 @@ export function accessControl(db: Db, opts: { ownerEmail?: string; vapid: Vapid 
           .update(accessRequests)
           .set({ status: 'pending', email, passwordHash, userAgent, attempts: existing.attempts + 1, lastAttemptAt: new Date(), decidedAt: null })
           .where(eq(accessRequests.id, existing.id));
+        // Repetir el intento no vuelve a avisar; volver a pedir acceso tras haberlo tenido, sí.
+        if (existing.status === 'approved') notifyInBackground(existing.id, email, input.method);
         return 'pending';
       }
 
@@ -90,14 +103,13 @@ export function accessControl(db: Db, opts: { ownerEmail?: string; vapid: Vapid 
         .values({ key, method: input.method, email, subject: input.method === 'google' ? input.subject : null, passwordHash, userAgent })
         .onConflictDoNothing()
         .returning({ id: accessRequests.id });
-      if (inserted.length > 0) {
-        void notifyOwner(email, input.method).catch((err: unknown) => opts.log.warn({ err }, 'access request push failed'));
-      }
+      if (inserted[0]) notifyInBackground(inserted[0].id, email, input.method);
       return 'pending';
     },
   };
 }
 
+/** Las pendientes primero (orden del enum): el límite nunca las deja fuera. */
 export async function listAccessRequests(db: Db, statuses: ('pending' | 'approved' | 'rejected')[]) {
   return db
     .select({
@@ -113,19 +125,19 @@ export async function listAccessRequests(db: Db, statuses: ('pending' | 'approve
     })
     .from(accessRequests)
     .where(inArray(accessRequests.status, statuses))
-    .orderBy(desc(accessRequests.lastAttemptAt))
+    .orderBy(asc(accessRequests.status), desc(accessRequests.lastAttemptAt))
     .limit(100);
 }
 
 export type DecisionError = 'not_found' | 'email_taken';
 
-/** Aprueba: crea el usuario (o vincula Google a un usuario con ese email) y marca la solicitud. */
 class DecisionFailure extends Error {
   constructor(readonly code: DecisionError) {
     super(code);
   }
 }
 
+/** Aprueba: crea el usuario (con su cuenta de Google vinculada) y marca la solicitud. */
 export async function approveAccessRequest(db: Db, id: string): Promise<DecisionError | null> {
   try {
     await approveInTransaction(db, id);
@@ -147,19 +159,17 @@ async function approveInTransaction(db: Db, id: string) {
     if (!req) throw new DecisionFailure('not_found');
 
     const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.email, req.email));
-    let userId = user?.id;
-    if (userId && req.method === 'password') throw new DecisionFailure('email_taken');
-    if (!userId) {
-      const [created] = await tx.insert(users).values({ email: req.email, passwordHash: req.passwordHash }).returning({ id: users.id });
-      userId = created!.id;
-    }
+    // Aprobar un alta nunca da acceso a una cuenta que ya existe: su dueño vincula Google desde Cuenta › Seguridad.
+    if (user) throw new DecisionFailure('email_taken');
+    const [created] = await tx.insert(users).values({ email: req.email, passwordHash: req.passwordHash }).returning({ id: users.id });
+    const userId = created!.id;
     if (req.method === 'google' && req.subject) {
       const linked = await tx
         .insert(userIdentities)
         .values({ userId, provider: 'google', subject: req.subject, email: req.email })
         .onConflictDoNothing()
         .returning({ id: userIdentities.id });
-      // El usuario ya tenía otra cuenta de Google, o esta ya es de otro usuario.
+      // Esa cuenta de Google ya es de otro usuario.
       if (linked.length === 0) throw new DecisionFailure('email_taken');
     }
     await tx.update(accessRequests).set({ status: 'approved', decidedAt: new Date(), passwordHash: null }).where(eq(accessRequests.id, req.id));

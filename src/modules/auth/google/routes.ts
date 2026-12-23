@@ -118,7 +118,11 @@ export const googleAuthRoutes: FastifyPluginAsyncZod<{
         return { userId };
       }
     }
-    if (!opts.access.ownerEmail || !email) return { error: 'not_linked' };
+    if (!opts.access.ownerEmail || !email || claims.email_verified !== true) return { error: 'not_linked' };
+    // El email es de un usuario (o del administrador) pero Google no garantiza que sea la misma persona: no se pide acceso
+    // en su nombre, porque aprobarlo parecería legítimo. Tiene que entrar con su contraseña y vincular Google.
+    const [taken] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
+    if (taken || opts.access.isOwnerEmail(email)) return { error: 'not_linked' };
     const status = await opts.access.request({ method: 'google', email, subject: claims.sub, userAgent });
     return { error: status };
   };
