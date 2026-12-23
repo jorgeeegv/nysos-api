@@ -3,6 +3,7 @@ import { and, eq, gte, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../db/client.js';
 import { accounts, financeIngestTokens, transactions } from '../../db/schema/index.js';
+import { isActiveUser } from '../auth/service.js';
 import { bearerToken, hashToken, newToken } from '../../lib/tokens.js';
 import { afterTransactionInBackground, type Notifier } from './notify.js';
 import { cleanMerchant, parseAmountCents, parseNotificationText } from './parse.js';
@@ -57,7 +58,7 @@ export const financeIngestRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db
       const token = bearerToken(req.headers.authorization, TOKEN_PREFIX);
       if (!token) return reply.code(401).send({ error: 'Falta el token de ingesta (Authorization: Bearer nyf_…).' });
       const [cred] = await db.select().from(financeIngestTokens).where(eq(financeIngestTokens.tokenHash, hashToken(token)));
-      if (!cred) return reply.code(401).send({ error: 'Token de ingesta no válido.' });
+      if (!cred || !(await isActiveUser(db, cred.userId))) return reply.code(401).send({ error: 'Token de ingesta no válido.' });
       const userId = cred.userId;
       const body = req.body;
 

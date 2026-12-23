@@ -1,12 +1,10 @@
-import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
 import { z } from 'zod';
 import { and, asc, eq, ne } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../db/client.js';
-import { accessRequests, themePreference, users } from '../../db/schema/index.js';
-import { REFRESH_COOKIE } from '../auth/routes.js';
-import type { AccessControl } from '../access/service.js';
+import { themePreference, users } from '../../db/schema/index.js';
+import type { AuthCookies } from '../auth/cookies.js';
+import { deleteUser, type AccessControl } from '../access/service.js';
 import { AuthError, changePassword, familyOfToken, listSessions, revokeFamily, revokeOtherFamilies, verifyCredentials } from '../auth/service.js';
 
 const Theme = z.enum(themePreference.enumValues);
@@ -43,7 +41,7 @@ const profileColumns = {
 };
 
 /** Ajustes de la cuenta: perfil, preferencias, contraseña y sesiones abiertas. */
-export const accountRoutes: FastifyPluginAsyncZod<{ db: Db; access: AccessControl; dataDir?: string }> = async (app, { db, access, dataDir }) => {
+export const accountRoutes: FastifyPluginAsyncZod<{ db: Db; access: AccessControl; cookies: AuthCookies; dataDir?: string }> = async (app, { db, access, cookies, dataDir }) => {
   const toProfile = ({ passwordHash, ...u }: { id: string; email: string; displayName: string | null; theme: z.infer<typeof Theme>; createdAt: Date; passwordHash: string | null }) => ({
     ...u,
     createdAt: u.createdAt.toISOString(),
@@ -128,13 +126,8 @@ export const accountRoutes: FastifyPluginAsyncZod<{ db: Db; access: AccessContro
       } else if (req.body.confirmEmail?.trim().toLowerCase() !== me.email) {
         return reply.code(403).send({ error: 'email_mismatch' });
       }
-      // Los ficheros primero: si fallan, la cuenta sigue y se puede reintentar.
-      if (dataDir) await rm(join(dataDir, 'garmin', me.id), { recursive: true, force: true });
-      await db.transaction(async (tx) => {
-        await tx.delete(accessRequests).where(eq(accessRequests.email, me.email));
-        await tx.delete(users).where(eq(users.id, me.id));
-      });
-      reply.clearCookie(REFRESH_COOKIE, { path: '/' });
+      await deleteUser(db, dataDir, me);
+      cookies.clearRefresh(reply);
       return reply.code(204).send(null);
     },
   );
@@ -157,14 +150,14 @@ export const accountRoutes: FastifyPluginAsyncZod<{ db: Db; access: AccessContro
         throw err;
       }
       // El resto de dispositivos tendrán que volver a entrar; este sigue dentro.
-      const current = await familyOfToken(db, req.cookies[REFRESH_COOKIE]);
+      const current = await familyOfToken(db, cookies.readRefresh(req));
       await revokeOtherFamilies(db, req.user.sub, current?.userId === req.user.sub ? current.familyId : null);
       return reply.code(204).send(null);
     },
   );
 
   app.get('/sessions', { schema: { tags: ['account'], response: { 200: z.array(Session) } } }, async (req) => {
-    const current = await familyOfToken(db, req.cookies[REFRESH_COOKIE]);
+    const current = await familyOfToken(db, cookies.readRefresh(req));
     const rows = await listSessions(db, req.user.sub);
     return rows.map((r) => ({
       id: r.familyId,
@@ -185,7 +178,7 @@ export const accountRoutes: FastifyPluginAsyncZod<{ db: Db; access: AccessContro
   );
 
   app.post('/sessions/revoke-others', { schema: { tags: ['account'], response: { 204: z.null() } } }, async (req, reply) => {
-    const current = await familyOfToken(db, req.cookies[REFRESH_COOKIE]);
+    const current = await familyOfToken(db, cookies.readRefresh(req));
     await revokeOtherFamilies(db, req.user.sub, current?.userId === req.user.sub ? current.familyId : null);
     return reply.code(204).send(null);
   });

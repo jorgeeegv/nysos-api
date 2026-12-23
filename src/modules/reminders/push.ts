@@ -2,6 +2,7 @@ import { and, eq, inArray, ne, or, isNull } from 'drizzle-orm';
 import { sendNotification, WebPushError, type PushSubscription } from 'web-push';
 import type { Db } from '../../db/client.js';
 import { pushSubscriptions, supplementReminders, workerHeartbeats } from '../../db/schema/index.js';
+import { isPushEndpoint } from './push-hosts.js';
 import { dueDay, reminderPayload } from './schedule.js';
 
 export const SUPPLEMENT_REMINDERS_JOB = 'supplement-reminders';
@@ -30,19 +31,25 @@ export function failureReason(err: unknown): { status: number | null; reason: st
  * Send one push to every device of the user and record the outcome on each subscription (for the PWA's diagnostics).
  * Subscriptions the push service no longer knows (404/410) are deleted.
  */
-export async function pushToUser(db: Db, vapid: Vapid, userId: string, payload: object, log: Log): Promise<{ sent: number; removed: number; results: PushResult[] }> {
+export async function pushToUser(db: Db, vapid: Vapid, userId: string, payload: object, log: Log, { ttlSeconds = 3600 }: { ttlSeconds?: number } = {}): Promise<{ sent: number; removed: number; results: PushResult[] }> {
   const subs = await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
   let sent = 0;
   let removed = 0;
   const results: PushResult[] = [];
   const body = JSON.stringify(payload);
   for (const s of subs) {
+    if (!isPushEndpoint(s.endpoint)) {
+      // Guardada antes de limitar los hosts: no se llama.
+      removed++;
+      await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, s.id));
+      continue;
+    }
     const host = new URL(s.endpoint).host;
     const target: PushSubscription = { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } };
     const now = new Date();
     try {
-      // TTL: si el móvil está apagado, el aviso pierde sentido pasada 1 h. urgency high: que iOS no lo retrase.
-      const res = await sendNotification(target, body, { vapidDetails: vapid, TTL: 3600, urgency: 'high', timeout: 10_000 });
+      // TTL: si el móvil está apagado, por defecto el aviso pierde sentido pasada 1 h. urgency high: que iOS no lo retrase.
+      const res = await sendNotification(target, body, { vapidDetails: vapid, TTL: ttlSeconds, urgency: 'high', timeout: 10_000 });
       sent++;
       results.push({ host, ok: true, status: res.statusCode, reason: null });
       await db.update(pushSubscriptions).set({ lastSuccessAt: now, lastAttemptAt: now, lastStatus: res.statusCode, lastError: null }).where(eq(pushSubscriptions.id, s.id));

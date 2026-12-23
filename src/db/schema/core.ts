@@ -9,6 +9,8 @@ export const users = pgTable('users', {
   passwordHash: text(),
   displayName: text(),
   theme: themePreference().notNull().default('system'),
+  /** Bloqueado por el administrador: no puede entrar ni usar sus sesiones o tokens, pero conserva sus datos. */
+  blockedAt: timestamp({ withTimezone: true }),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
@@ -61,7 +63,7 @@ export const userIdentities = pgTable(
   (t) => [uniqueIndex('user_identities_provider_subject_idx').on(t.provider, t.subject), uniqueIndex('user_identities_user_provider_idx').on(t.userId, t.provider)],
 );
 
-export const accessRequestStatus = pgEnum('access_request_status', ['pending', 'approved', 'rejected']);
+export const accessRequestStatus = pgEnum('access_request_status', ['pending', 'approved', 'rejected', 'blocked']);
 export const accessRequestMethod = pgEnum('access_request_method', ['google', 'password']);
 
 /**
