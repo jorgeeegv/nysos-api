@@ -126,4 +126,38 @@ describe.skipIf(!url)('ajustes de cuenta y sesión persistente', () => {
     }
     expect((await app.inject({ method: 'POST', url: '/auth/refresh', headers: { cookie: `nysos_rt=${phone.rt}` } })).statusCode).toBe(200);
   });
+
+  it('las secciones empiezan sin elegir, se guardan normalizadas y exigen una activa', async () => {
+    const s = await login(UA_PHONE);
+    const get = async () => (await app.inject({ method: 'GET', url: '/account/layout', headers: auth(s) })).json();
+    const put = (sections: object[]) => app.inject({ method: 'PUT', url: '/account/layout', headers: auth(s), payload: { version: 1, home: 'fitness', sections } });
+    expect(await get()).toBeNull();
+    expect((await put([{ id: 'finanzas', enabled: false, blocks: [] }])).statusCode).toBe(422);
+    expect((await put([{ id: 'finanzas', enabled: true, blocks: ['simulador'] }])).statusCode).toBe(200);
+    expect(await get()).toMatchObject({ home: 'finanzas', sections: [{ id: 'finanzas', enabled: true, blocks: ['simulador'] }, { id: 'objetivos', enabled: false }, { id: 'inicio', enabled: false }, { id: 'fitness', enabled: false }] });
+  });
+
+  it('borrar la cuenta pide confirmación y elimina también sus movimientos', async () => {
+    const add = async (passwordHash: string | null) => {
+      const mail = `borrar-${passwordHash ? 'pw' : 'google'}-${Date.now()}@test.local`;
+      const [u] = await db.insert(users).values({ email: mail, passwordHash }).returning();
+      return { id: u!.id, mail, headers: { authorization: `Bearer ${app.jwt.sign({ sub: u!.id })}` } };
+    };
+    const del = async (headers: Record<string, string>, payload: object) => (await app.inject({ method: 'DELETE', url: '/account', headers, payload })).statusCode;
+    const exists = async (id: string) => (await db.select().from(users).where(eq(users.id, id))).length === 1;
+
+    const withPassword = await add(await hashPassword(password));
+    const { headers } = withPassword;
+    const accountId = (await app.inject({ method: 'POST', url: '/finance/accounts', headers, payload: { name: 'Principal', kind: 'checking' } })).json<{ id: string }>().id;
+    const tx = await app.inject({ method: 'POST', url: '/finance/transactions', headers, payload: { kind: 'expense', amountCents: 100, currency: 'EUR', occurredOn: '2026-12-01', accountId } });
+    expect(tx.statusCode).toBe(201);
+    expect(await del(headers, {})).toBe(403);
+    expect(await exists(withPassword.id)).toBe(true);
+    expect(await del(headers, { currentPassword: password })).toBe(204);
+    expect(await exists(withPassword.id)).toBe(false);
+
+    const google = await add(null);
+    expect(await del(google.headers, { confirmEmail: 'otro@test.local' })).toBe(403);
+    expect(await del(google.headers, { confirmEmail: google.mail })).toBe(204);
+  });
 });

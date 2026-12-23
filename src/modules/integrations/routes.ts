@@ -5,16 +5,15 @@ import type { Db } from '../../db/client.js';
 import { integrations } from '../../db/schema/index.js';
 import { encryptSecret } from '../../lib/crypto.js';
 import { GarminError, GarminPersonalClient } from './garmin/client.js';
+import { watchBrand } from './watch/routes.js';
 import { syncIntegration, type SyncDeps } from './garmin/sync.js';
-import { applyEnvGarminKey, type EnvGarminKey } from './garmin/env-key.js';
 
+/** La clave nunca sale de la API: la PWA solo sabe si hay una guardada y puede sustituirla. */
 const Status = z.object({
   connected: z.boolean(),
   keyExpiresAt: z.string().nullable(),
   lastSyncAt: z.string().nullable(),
   lastError: z.string().nullable(),
-  /** The key comes from Doppler (GARMIN_API_KEY): the PWA cannot change or remove it. */
-  managedByDoppler: z.boolean(),
   /** A sync is running right now (the PWA polls while true). */
   syncing: z.boolean(),
   /** Earliest moment the PWA may trigger the next sync (min interval or Garmin cooldown). */
@@ -22,6 +21,8 @@ const Status = z.object({
 });
 const SyncTrigger = z.object({ started: z.boolean(), reason: z.enum(['started', 'fresh', 'running', 'rate_limited']), nextSyncAt: z.string().nullable() });
 const ErrorBody = z.object({ error: z.string() });
+/** garmin_key_rejected: Garmin no acepta la clave. garmin_unavailable: Garmin no responde; la clave puede ser válida. */
+const KeyError = z.object({ error: z.enum(['garmin_key_rejected', 'garmin_unavailable']) });
 /** Sincronización manual (botón de la PWA): se salta la espera mínima pero no baja de este suelo entre dos syncs. */
 export const MANUAL_SYNC_FLOOR_MS = 2 * 60_000;
 
@@ -30,11 +31,9 @@ type Opts = {
   sync: Omit<SyncDeps, 'db' | 'log'>;
   /** Minimum time between syncs; they only happen on demand from the PWA (Fitness open and visible). */
   minSyncIntervalMs: number;
-  envKey?: EnvGarminKey | null;
 };
 
-export const integrationRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, sync, minSyncIntervalMs, envKey = null }) => {
-  const managedByDoppler = Boolean(envKey);
+export const integrationRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, sync, minSyncIntervalMs }) => {
   app.addHook('onRequest', app.authenticate);
 
   const find = async (userId: string) =>
@@ -53,7 +52,6 @@ export const integrationRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, 
     keyExpiresAt: row?.keyExpiresAt?.toISOString() ?? null,
     lastSyncAt: row?.lastSyncAt?.toISOString() ?? null,
     lastError: row?.lastError ?? null,
-    managedByDoppler,
     syncing: isSyncing(row),
     nextSyncAt: nextSyncAt(row)?.toISOString() ?? null,
   });
@@ -66,17 +64,18 @@ export const integrationRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, 
       config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
       schema: {
         tags: ['integrations'],
-        body: z.object({ apiKey: z.string().min(10).max(4096), keyExpiresOn: z.iso.date().nullable().default(null) }),
-        response: { 202: Status, 400: ErrorBody, 409: ErrorBody },
+        body: z.object({ apiKey: z.string().trim().min(10).max(4096), keyExpiresOn: z.iso.date().nullable().default(null) }),
+        response: { 202: Status, 400: KeyError, 502: KeyError },
       },
     },
     async (req, reply) => {
-      if (managedByDoppler) return reply.code(409).send({ error: 'managed_by_doppler' });
       // Validate the key against Garmin before storing it.
       try {
-        await new GarminPersonalClient(req.body.apiKey).getAccessToken();
+        await (sync.clientFactory ?? ((k) => new GarminPersonalClient(k)))(req.body.apiKey).getAccessToken();
       } catch (err) {
-        return reply.code(400).send({ error: err instanceof GarminError ? err.message : 'Could not reach Garmin' });
+        if (err instanceof GarminError && (err.status === 401 || err.status === 403)) return reply.code(400).send({ error: 'garmin_key_rejected' as const });
+        req.log.warn({ status: err instanceof GarminError ? err.status : undefined }, 'garmin key validation failed');
+        return reply.code(502).send({ error: 'garmin_unavailable' as const });
       }
       const values = {
         secretEnc: encryptSecret(req.body.apiKey, sync.encryptionKey),
@@ -91,7 +90,7 @@ export const integrationRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, 
 
       // Initial backfill runs in the background; the PWA polls GET /garmin for lastSyncAt.
       void syncIntegration({ ...sync, db, log: req.log }, row!).catch((err) => req.log.error({ err }, 'initial garmin sync failed'));
-      return reply.code(202).send({ connected: true, keyExpiresAt: row!.keyExpiresAt?.toISOString() ?? null, lastSyncAt: null, lastError: null, managedByDoppler, syncing: true, nextSyncAt: null });
+      return reply.code(202).send({ ...status(row), syncing: true });
     },
   );
 
@@ -109,12 +108,8 @@ export const integrationRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, 
     // force=true is the manual button: it skips that interval (down to MANUAL_SYNC_FLOOR_MS) but never a running sync
     // or a Garmin cooldown (429).
     async (req, reply) => {
-      let row = await find(req.user.sub);
-      if (!row && envKey) {
-        // Key in Doppler but the user did not exist when the API started.
-        await applyEnvGarminKey(db, sync.encryptionKey, envKey, req.log);
-        row = await find(req.user.sub);
-      }
+      // Con otro reloj elegido no se llama a Garmin, aunque la clave siga guardada.
+      const row = (await watchBrand(db, req.user.sub)) === 'garmin' ? await find(req.user.sub) : undefined;
       if (!row) return reply.code(404).send({ error: 'garmin_not_connected' });
 
       const next = nextSyncAt(row);
@@ -130,8 +125,7 @@ export const integrationRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, 
     },
   );
 
-  app.delete('/garmin', { schema: { tags: ['integrations'], response: { 204: z.null(), 409: ErrorBody } } }, async (req, reply) => {
-    if (managedByDoppler) return reply.code(409).send({ error: 'managed_by_doppler' });
+  app.delete('/garmin', { schema: { tags: ['integrations'], response: { 204: z.null() } } }, async (req, reply) => {
     await db.delete(integrations).where(and(eq(integrations.userId, req.user.sub), eq(integrations.provider, 'garmin')));
     return reply.code(204).send(null);
   });
