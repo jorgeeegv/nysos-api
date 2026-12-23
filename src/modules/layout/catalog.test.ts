@@ -8,8 +8,8 @@ describe('normalizeLayout', () => {
     const l = normalizeLayout(layout({}))!;
     expect(l.sections.map((s) => [s.id, s.enabled])).toEqual([
       ['finanzas', true],
-      ['inicio', false],
       ['objetivos', false],
+      ['inicio', false],
       ['fitness', false],
     ]);
   });

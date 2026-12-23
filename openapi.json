@@ -1025,9 +1025,9 @@
                         "home": {
                           "type": "string",
                           "enum": [
-                            "inicio",
                             "objetivos",
                             "finanzas",
+                            "inicio",
                             "fitness"
                           ]
                         },
@@ -1040,9 +1040,9 @@
                               "id": {
                                 "type": "string",
                                 "enum": [
-                                  "inicio",
                                   "objetivos",
                                   "finanzas",
+                                  "inicio",
                                   "fitness"
                                 ]
                               },
@@ -1110,9 +1110,9 @@
                   "home": {
                     "type": "string",
                     "enum": [
-                      "inicio",
                       "objetivos",
                       "finanzas",
+                      "inicio",
                       "fitness"
                     ]
                   },
@@ -1125,9 +1125,9 @@
                         "id": {
                           "type": "string",
                           "enum": [
-                            "inicio",
                             "objetivos",
                             "finanzas",
+                            "inicio",
                             "fitness"
                           ]
                         },
@@ -1183,9 +1183,9 @@
                     "home": {
                       "type": "string",
                       "enum": [
-                        "inicio",
                         "objetivos",
                         "finanzas",
+                        "inicio",
                         "fitness"
                       ]
                     },
@@ -1198,9 +1198,9 @@
                           "id": {
                             "type": "string",
                             "enum": [
-                              "inicio",
                               "objetivos",
                               "finanzas",
+                              "inicio",
                               "fitness"
                             ]
                           },

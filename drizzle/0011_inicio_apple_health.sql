@@ -19,7 +19,7 @@ CREATE TABLE "apple_health_tokens" (
 --> statement-breakpoint
 ALTER TABLE "apple_health_daily" ADD CONSTRAINT "apple_health_daily_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "apple_health_tokens" ADD CONSTRAINT "apple_health_tokens_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
--- Quien ya tenía secciones estrena Inicio como primera pestaña y pantalla de apertura; se cambia en Cuenta › Secciones.
+-- Quien ya tenía secciones estrena Inicio en el centro del menú y como pantalla de apertura; se cambia en Cuenta › Secciones.
 UPDATE "user_layouts"
-SET "layout" = jsonb_set(jsonb_set("layout", '{home}', '"inicio"'), '{sections}', '[{"id":"inicio","enabled":true,"blocks":[]}]'::jsonb || ("layout" -> 'sections')), "updated_at" = now()
+SET "layout" = jsonb_insert(jsonb_set("layout", '{home}', '"inicio"'), '{sections,2}', '{"id":"inicio","enabled":true,"blocks":[]}'), "updated_at" = now()
 WHERE NOT ("layout" -> 'sections') @> '[{"id":"inicio"}]'::jsonb;
