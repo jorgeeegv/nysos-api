@@ -14,6 +14,7 @@ import { authPlugin } from './modules/auth/plugin.js';
 import { authRoutes, REFRESH_COOKIE } from './modules/auth/routes.js';
 import { googleAuthRoutes } from './modules/auth/google/routes.js';
 import { googleProvider, type OidcProvider } from './modules/auth/google/provider.js';
+import { layoutRoutes } from './modules/layout/routes.js';
 import { accountRoutes } from './modules/account/routes.js';
 import { accessControl } from './modules/access/service.js';
 import { accessRequestRoutes } from './modules/access/routes.js';
@@ -22,6 +23,7 @@ import { financeIngestRoutes } from './modules/finance/ingest.js';
 import { goalRoutes } from './modules/goals/routes.js';
 import { simulatorRoutes } from './modules/simulator/routes.js';
 import { integrationRoutes } from './modules/integrations/routes.js';
+import { appleHealthIngestRoutes, appleHealthRoutes } from './modules/integrations/apple-health/routes.js';
 import { trainingRoutes } from './modules/training/routes.js';
 import { reminderRoutes } from './modules/reminders/routes.js';
 import { envGarminKey } from './modules/integrations/garmin/env-key.js';
@@ -74,7 +76,8 @@ export async function buildServer(env: Env, db: Db, deps: { googleProvider?: Oid
       access,
     });
   }
-  await app.register(accountRoutes, { prefix: '/account', db, access });
+  await app.register(accountRoutes, { prefix: '/account', db, access, dataDir: env.DATA_DIR });
+  await app.register(layoutRoutes, { prefix: '/account/layout', db });
   await app.register(accessRequestRoutes, { prefix: '/account/access-requests', db, access });
   const notifier = { db, vapid, appOrigin: env.APP_ORIGIN, log: app.log };
   await app.register(financeRoutes, { prefix: '/finance', db, notifier });
@@ -89,6 +92,9 @@ export async function buildServer(env: Env, db: Db, deps: { googleProvider?: Oid
     minSyncIntervalMs: env.GARMIN_MIN_SYNC_HOURS * 3600_000,
     envKey: envGarminKey(env),
   });
+  await app.register(appleHealthRoutes, { prefix: '/integrations/apple-health', db });
+  // Fuera del hook de sesión: lo llama el Atajo de iOS con su propio token.
+  await app.register(appleHealthIngestRoutes, { prefix: '/integrations/apple-health', db });
   await app.register(trainingRoutes, { prefix: '/training', db });
   await app.register(reminderRoutes, { prefix: '/reminders', db, vapid, appOrigin: env.APP_ORIGIN });
 

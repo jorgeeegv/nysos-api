@@ -91,6 +91,19 @@ Datos: resumen diario (pasos, FC en reposo, estrés, Body Battery, calorías, mi
 sueño (duración y puntuación), HRV nocturna y actividades, más el fichero original (ZIP con el .FIT) en `DATA_DIR`.
 Cada fila guarda el JSON original de Garmin en `raw` por si hay que remapear campos.
 
+## Apple Salud: Atajo de iOS
+
+HealthKit solo está disponible para apps nativas, así que la PWA recibe los datos con un Atajo que llama a
+`POST /integrations/apple-health/ingest` (token propio `nyh_…`, se crea en la PWA: Cuenta › Salud del iPhone).
+
+- Cada campo es una lista en texto, un valor por línea, como Atajos convierte una variable con varias muestras:
+  `steps` + `stepsDates`, `sleepStages` + `sleepStarts` + `sleepEnds`, `weight` + `weightDates`, `restingHr` + `restingHrDates`.
+  Fechas en ISO 8601 (con hora y desfase en el sueño). Todos son opcionales, pero cada grupo va completo.
+- La API agrega por día del iPhone: suma pasos, une los tramos de sueño que se pisan y toma el último peso y pulso.
+- Los envíos se pueden repetir: cada día se actualiza y no se duplica.
+- Se guarda en `apple_health_daily`, aparte de Garmin. `DELETE /integrations/apple-health` revoca el token y borra los datos.
+- iOS cierra el acceso a Salud a los 10 minutos de bloquear el iPhone, así que el Atajo tiene que ejecutarse con el móvil desbloqueado.
+
 ## Finanzas: Atajos de iOS y avisos
 
 Los movimientos pueden entrar solos desde el iPhone con un Atajo que llama a `POST /finance/ingest`

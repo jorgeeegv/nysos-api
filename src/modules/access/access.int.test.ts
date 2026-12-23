@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq, inArray, like } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
@@ -12,7 +13,8 @@ const url = process.env.DATABASE_URL;
 describe.skipIf(!url)('alta restringida a OWNER_EMAIL y solicitudes de acceso', () => {
   const { db, pool } = createDb(url ?? 'postgres://invalid');
   let app: FastifyInstance;
-  const stamp = Date.now();
+  // Aleatorio: la limpieza borra con LIKE y otro fichero en paralelo puede usar el mismo Date.now().
+  const stamp = randomUUID();
   const owner = `owner.${stamp}@gmail.com`;
   const domain = `acc-${stamp}.test`;
   const codes = new Map<string, OidcClaims>();
@@ -72,6 +74,8 @@ describe.skipIf(!url)('alta restringida a OWNER_EMAIL y solicitudes de acceso', 
     const res = await googleLogin('c-owner', { sub: `owner-${stamp}`, email: owner, email_verified: true });
     expect(res.headers.location).toBe('https://nysos.test/');
     ownerAuth = await bearer(res);
+    // El administrador no puede borrar su cuenta: nadie podría aprobar accesos.
+    expect((await app.inject({ method: 'DELETE', url: '/account', headers: ownerAuth, payload: {} })).statusCode).toBe(409);
     const me = (await app.inject({ method: 'GET', url: '/account/', headers: ownerAuth })).json();
     expect(me).toMatchObject({ email: owner, isAdmin: true, hasPassword: false });
     // Sin contraseña puede poner la primera sin la actual.

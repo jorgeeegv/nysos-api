@@ -3,7 +3,8 @@ import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../db/client.js';
 import { accounts, budgets, categories, financeIngestTokens, financeNotifySettings, transactions } from '../../db/schema/index.js';
-import { hashToken, newIngestToken } from './ingest.js';
+import { hashToken } from '../../lib/tokens.js';
+import { newIngestToken } from './ingest.js';
 import { afterTransactionInBackground, getNotifySettings, type Notifier } from './notify.js';
 
 const Currency = z.string().length(3).toUpperCase().default('EUR');
@@ -100,6 +101,12 @@ function monthRange(month: string) {
 export const financeRoutes: FastifyPluginAsyncZod<{ db: Db; notifier: Notifier }> = async (app, { db, notifier }) => {
   app.addHook('onRequest', app.authenticate);
 
+  // Cuentas y categorías tienen que ser del usuario: las FK solo garantizan que existen.
+  const ownsAccount = async (userId: string, id: string) =>
+    (await db.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.id, id), eq(accounts.userId, userId)))).length > 0;
+  const ownsCategory = async (userId: string, id: string) =>
+    (await db.select({ id: categories.id }).from(categories).where(and(eq(categories.id, id), eq(categories.userId, userId)))).length > 0;
+
   app.get('/accounts', { schema: { tags: ['finance'], response: { 200: z.array(Account) } } }, async (req) =>
     db.select().from(accounts).where(eq(accounts.userId, req.user.sub)),
   );
@@ -111,7 +118,8 @@ export const financeRoutes: FastifyPluginAsyncZod<{ db: Db; notifier: Notifier }
   app.get('/categories', { schema: { tags: ['finance'], response: { 200: z.array(Category) } } }, async (req) =>
     db.select().from(categories).where(eq(categories.userId, req.user.sub)),
   );
-  app.post('/categories', { schema: { tags: ['finance'], body: CategoryIn, response: { 201: Category } } }, async (req, reply) => {
+  app.post('/categories', { schema: { tags: ['finance'], body: CategoryIn, response: { 201: Category, 404: z.object({ error: z.string() }) } } }, async (req, reply) => {
+    if (req.body.parentId && !(await ownsCategory(req.user.sub, req.body.parentId))) return reply.code(404).send({ error: 'Categoría no encontrada.' });
     const [row] = await db.insert(categories).values({ ...req.body, userId: req.user.sub }).returning();
     return reply.code(201).send(row!);
   });
@@ -143,7 +151,11 @@ export const financeRoutes: FastifyPluginAsyncZod<{ db: Db; notifier: Notifier }
         .orderBy(desc(transactions.occurredOn), desc(transactions.createdAt));
     },
   );
-  app.post('/transactions', { schema: { tags: ['finance'], body: TransactionIn, response: { 201: Transaction } } }, async (req, reply) => {
+  app.post('/transactions', { schema: { tags: ['finance'], body: TransactionIn, response: { 201: Transaction, 404: z.object({ error: z.string() }) } } }, async (req, reply) => {
+    const userId = req.user.sub;
+    const { accountId, toAccountId, categoryId } = req.body;
+    if (!(await ownsAccount(userId, accountId)) || (toAccountId && !(await ownsAccount(userId, toAccountId)))) return reply.code(404).send({ error: 'Cuenta no encontrada.' });
+    if (categoryId && !(await ownsCategory(userId, categoryId))) return reply.code(404).send({ error: 'Categoría no encontrada.' });
     const [row] = await db.insert(transactions).values({ ...req.body, userId: req.user.sub }).returning();
     // Creado a mano: sin aviso de «nuevo movimiento», pero sí cuenta para el aviso de presupuesto.
     afterTransactionInBackground(notifier, row!, { announce: false });
@@ -169,15 +181,8 @@ export const financeRoutes: FastifyPluginAsyncZod<{ db: Db; notifier: Notifier }
       const [current] = await db.select().from(transactions).where(where);
       if (!current) return reply.code(404).send({ error: 'Movimiento no encontrado.' });
       if (current.kind === 'transfer' && req.body.kind) return reply.code(422).send({ error: 'Una transferencia no puede pasar a gasto o ingreso.' });
-      // Cuenta y categoría tienen que ser del usuario (las FK solo garantizan que existen).
-      if (accountId) {
-        const [a] = await db.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.id, accountId), eq(accounts.userId, userId)));
-        if (!a) return reply.code(404).send({ error: 'Cuenta no encontrada.' });
-      }
-      if (categoryId) {
-        const [c] = await db.select({ id: categories.id }).from(categories).where(and(eq(categories.id, categoryId), eq(categories.userId, userId)));
-        if (!c) return reply.code(404).send({ error: 'Categoría no encontrada.' });
-      }
+      if (accountId && !(await ownsAccount(userId, accountId))) return reply.code(404).send({ error: 'Cuenta no encontrada.' });
+      if (categoryId && !(await ownsCategory(userId, categoryId))) return reply.code(404).send({ error: 'Categoría no encontrada.' });
       const set = Object.fromEntries(Object.entries(req.body).filter(([, v]) => v !== undefined));
       const [row] = Object.keys(set).length ? await db.update(transactions).set(set).where(where).returning() : [current];
       if (!row) return reply.code(404).send({ error: 'Movimiento no encontrado.' });

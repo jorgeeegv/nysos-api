@@ -747,6 +747,94 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "confirmEmail": {
+                    "type": "string",
+                    "maxLength": 320
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Default Response"
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/account/password": {
@@ -909,6 +997,268 @@
         "responses": {
           "204": {
             "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/account/layout/": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "version": {
+                          "type": "number",
+                          "enum": [
+                            1
+                          ]
+                        },
+                        "home": {
+                          "type": "string",
+                          "enum": [
+                            "objetivos",
+                            "finanzas",
+                            "inicio",
+                            "fitness"
+                          ]
+                        },
+                        "sections": {
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "enum": [
+                                  "objetivos",
+                                  "finanzas",
+                                  "inicio",
+                                  "fitness"
+                                ]
+                              },
+                              "enabled": {
+                                "type": "boolean"
+                              },
+                              "blocks": {
+                                "maxItems": 20,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "ingesta",
+                                    "simulador",
+                                    "rutina",
+                                    "suplementos",
+                                    "salud"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "enabled",
+                              "blocks"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "home",
+                        "sections"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "account"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "number",
+                    "enum": [
+                      1
+                    ]
+                  },
+                  "home": {
+                    "type": "string",
+                    "enum": [
+                      "objetivos",
+                      "finanzas",
+                      "inicio",
+                      "fitness"
+                    ]
+                  },
+                  "sections": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "enum": [
+                            "objetivos",
+                            "finanzas",
+                            "inicio",
+                            "fitness"
+                          ]
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "blocks": {
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "ingesta",
+                              "simulador",
+                              "rutina",
+                              "suplementos",
+                              "salud"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "enabled",
+                        "blocks"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "version",
+                  "home",
+                  "sections"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "number",
+                      "enum": [
+                        1
+                      ]
+                    },
+                    "home": {
+                      "type": "string",
+                      "enum": [
+                        "objetivos",
+                        "finanzas",
+                        "inicio",
+                        "fitness"
+                      ]
+                    },
+                    "sections": {
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "enum": [
+                              "objetivos",
+                              "finanzas",
+                              "inicio",
+                              "fitness"
+                            ]
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "blocks": {
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "ingesta",
+                                "simulador",
+                                "rutina",
+                                "suplementos",
+                                "salud"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "enabled",
+                          "blocks"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "home",
+                    "sections"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         }
       }
@@ -1587,6 +1937,25 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         }
       }
@@ -2045,6 +2414,25 @@
                     "status",
                     "source",
                     "merchant"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
                   ],
                   "additionalProperties": false
                 }
@@ -4222,6 +4610,387 @@
             }
           },
           "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/integrations/apple-health/": {
+      "get": {
+        "tags": [
+          "integrations"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "configured": {
+                      "type": "boolean"
+                    },
+                    "createdAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "lastUsedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "configured",
+                    "createdAt",
+                    "lastUsedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "integrations"
+        ],
+        "responses": {
+          "204": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/integrations/apple-health/token": {
+      "post": {
+        "tags": [
+          "integrations"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "configured": {
+                      "type": "boolean"
+                    },
+                    "createdAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "lastUsedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "token": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "configured",
+                    "createdAt",
+                    "lastUsedAt",
+                    "token"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/integrations/apple-health/daily": {
+      "get": {
+        "tags": [
+          "integrations"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "from",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "to",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "day": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "sleepSeconds": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "weightKg": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "restingHr": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "day",
+                      "steps",
+                      "sleepSeconds",
+                      "weightKg",
+                      "restingHr"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/integrations/apple-health/ingest": {
+      "post": {
+        "tags": [
+          "integrations"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "steps": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200000
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "stepsDates": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200000
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "sleepStages": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200000
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "sleepStarts": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200000
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "sleepEnds": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200000
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "weight": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200000
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "weightDates": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200000
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "restingHr": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200000
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "restingHrDates": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200000
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "days": {
+                      "type": "object",
+                      "properties": {
+                        "steps": {
+                          "type": "number"
+                        },
+                        "sleep": {
+                          "type": "number"
+                        },
+                        "weight": {
+                          "type": "number"
+                        },
+                        "restingHr": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "steps",
+                        "sleep",
+                        "weight",
+                        "restingHr"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "days"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
             "description": "Default Response",
             "content": {
               "application/json": {
