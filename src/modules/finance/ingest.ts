@@ -1,19 +1,17 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { and, eq, gte, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../db/client.js';
 import { accounts, financeIngestTokens, transactions } from '../../db/schema/index.js';
+import { bearerToken, hashToken, newToken } from '../../lib/tokens.js';
 import { afterTransactionInBackground, type Notifier } from './notify.js';
 import { cleanMerchant, parseAmountCents, parseNotificationText } from './parse.js';
 
-/** Prefijo reconocible (como `ghp_` en GitHub) para detectar el token si se filtra en un log o un repo. */
 const TOKEN_PREFIX = 'nyf_';
 /** Un mismo pago puede llegar dos veces (Cartera + notificación del banco): se ignora el repetido en esta ventana. */
 export const DEDUPE_WINDOW_MS = 15 * 60_000;
 
-export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
-export const newIngestToken = () => TOKEN_PREFIX + randomBytes(32).toString('base64url');
+export const newIngestToken = () => newToken(TOKEN_PREFIX);
 
 /**
  * Cuerpo del Atajo. Dos formas:
@@ -56,10 +54,8 @@ export const financeIngestRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db
       },
     },
     async (req, reply) => {
-      const auth = req.headers.authorization ?? '';
-      const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-      if (!token.startsWith(TOKEN_PREFIX)) return reply.code(401).send({ error: 'Falta el token de ingesta (Authorization: Bearer nyf_…).' });
-      // Se busca por SHA-256: la comparación no depende del token en claro y la BD nunca lo guarda.
+      const token = bearerToken(req.headers.authorization, TOKEN_PREFIX);
+      if (!token) return reply.code(401).send({ error: 'Falta el token de ingesta (Authorization: Bearer nyf_…).' });
       const [cred] = await db.select().from(financeIngestTokens).where(eq(financeIngestTokens.tokenHash, hashToken(token)));
       if (!cred) return reply.code(401).send({ error: 'Token de ingesta no válido.' });
       const userId = cred.userId;

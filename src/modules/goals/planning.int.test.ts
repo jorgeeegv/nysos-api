@@ -44,6 +44,23 @@ describe.skipIf(!url)('presupuesto y objetivos', () => {
 
   const as = (i: number) => ({ authorization: `Bearer ${tokens[i]}` });
 
+  it('no deja usar cuentas ni categorías de otro usuario', async () => {
+    const account = async (i: number) =>
+      (await app.inject({ method: 'POST', url: '/finance/accounts', headers: as(i), payload: { name: 'Principal', kind: 'checking' } })).json().id as string;
+    const category = async (i: number) =>
+      (await app.inject({ method: 'POST', url: '/finance/categories', headers: as(i), payload: { name: 'Comida', nature: 'need' } })).json().id as string;
+    const [mine, theirs, theirCategory] = [await account(0), await account(1), await category(1)];
+    const tx = { kind: 'expense', amountCents: 100, currency: 'EUR', occurredOn: '2026-12-01', accountId: mine };
+    const post = async (payload: object) => (await app.inject({ method: 'POST', url: '/finance/transactions', headers: as(0), payload })).statusCode;
+
+    expect(await post({ ...tx, accountId: theirs })).toBe(404);
+    expect(await post({ ...tx, kind: 'transfer', toAccountId: theirs })).toBe(404);
+    expect(await post({ ...tx, categoryId: theirCategory })).toBe(404);
+    expect(await post(tx)).toBe(201);
+    const child = await app.inject({ method: 'POST', url: '/finance/categories', headers: as(0), payload: { name: 'Fruta', nature: 'need', parentId: theirCategory } });
+    expect(child.statusCode).toBe(404);
+  });
+
   it('el presupuesto empieza vacío, se guarda con upsert y valida que gasto + ahorro ≤ ingresos', async () => {
     expect((await app.inject({ method: 'GET', url: '/finance/budget', headers: as(0) })).json()).toBeNull();
 

@@ -52,15 +52,13 @@ Ningún secreto vive en este repo ni en ficheros `.env`. Todos se gestionan en D
 | `OWNER_EMAIL` | Email del administrador. Solo él puede crear usuario (registro o Google); el resto de intentos quedan como solicitudes de acceso que aprueba en Ajustes |
 | `ALLOW_SIGNUP` | Solo sin `OWNER_EMAIL` (desarrollo): `true` hasta crear el primer usuario |
 | `DATA_DIR` | Carpeta para ficheros de actividad de Garmin (opcional; en local `./data`) |
-| `GARMIN_API_KEY` | Opcional: clave de la Garmin Personal API gestionada en Doppler (`make garmin-key` en nysos-infra) |
-| `GARMIN_KEY_EXPIRES_ON` | Opcional: caducidad de la clave (`YYYY-MM-DD`), se muestra en la PWA |
-| `GARMIN_USER` | Opcional: login del dueño de la clave; no hace falta si solo hay un usuario |
 | `GARMIN_MIN_SYNC_HOURS` | Horas mínimas entre sincronizaciones con Garmin (por defecto `3`) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Opcional: inicio de sesión con Google (cliente OAuth «Aplicación web»). Sin ellas no aparece el botón |
 | `GOOGLE_REDIRECT_URI` | Opcional: por defecto `APP_ORIGIN/api/auth/google/callback` (debe coincidir con la registrada en Google) |
 | `PORT`, `TZ`, `NODE_ENV` | No secretos, con valor por defecto |
 
-La clave de Garmin se guarda siempre cifrada con AES-256-GCM (`ENCRYPTION_KEY`), venga de Doppler o de la PWA.
+La clave de Garmin es de cada usuario: la añade en la PWA y se guarda cifrada con AES-256-GCM (`ENCRYPTION_KEY`). No es un hash
+porque la API necesita recuperarla para pedir tokens a Garmin. Ningún endpoint la devuelve.
 En CI solo se usan valores ficticios de test.
 
 ## Convenciones
@@ -77,12 +75,9 @@ En CI solo se usan valores ficticios de test.
 
 ## Garmin
 
-1. Crea tu clave en Garmin Connect web, en Personal API Key (elige caducidad; solo se muestra una vez).
-2. Guárdala de una de estas dos formas:
-   - **Doppler** (recomendado): `make garmin-key` en nysos-infra. Al arrancar, la API la asocia a tu usuario
-     (o al de `GARMIN_USER`), la cifra en la BD; el backfill de 30 días se hace la primera vez que abras Fitness. Si la rotas en Doppler, basta con
-     reiniciar la API. Mientras exista `GARMIN_API_KEY`, la PWA no permite cambiarla ni desconectarla (409).
-   - **PWA** (Entreno, Conectar Garmin): la API la valida pidiendo un token, la cifra y lanza el backfill.
+1. Cada usuario crea su clave en <https://connect.garmin.com/app/settings/personalApiToken> (elige caducidad; solo se muestra una vez).
+2. La pega en la PWA (Cuenta › Garmin). La API la valida pidiendo un token (`PUT /integrations/garmin`), la cifra y lanza el
+   backfill de 30 días. Para cambiarla se repite el mismo paso; si la nueva no vale, se conserva la anterior.
 3. Después solo se sincroniza **bajo demanda**: la PWA llama a `POST /integrations/garmin/sync` al abrir Fitness con la app
    visible, y la API solo llama a Garmin si la última sincronización tiene más de `GARMIN_MIN_SYNC_HOURS` (3 h). Cada pasada
    pide los últimos 3 días. Hay una sola sincronización a la vez por cuenta y, tras un 429, se respeta el `Retry-After` (o 1 h).
@@ -90,6 +85,26 @@ En CI solo se usan valores ficticios de test.
 Datos: resumen diario (pasos, FC en reposo, estrés, Body Battery, calorías, minutos de intensidad, SpO2, respiración),
 sueño (duración y puntuación), HRV nocturna y actividades, más el fichero original (ZIP con el .FIT) en `DATA_DIR`.
 Cada fila guarda el JSON original de Garmin en `raw` por si hay que remapear campos.
+
+## Apple Salud: Atajo de iOS
+
+HealthKit solo está disponible para apps nativas, así que la PWA recibe los datos con un Atajo que llama a
+`POST /integrations/apple-health/ingest` (token propio `nyh_…`, se crea en la PWA: Cuenta › Salud del iPhone).
+
+- Cada campo es una lista en texto, un valor por línea, como Atajos convierte una variable con varias muestras:
+  `steps` + `stepsDates`, `sleepStages` + `sleepStarts` + `sleepEnds`, `weight` + `weightDates`, `restingHr` + `restingHrDates`.
+  Fechas en ISO 8601 (con hora y desfase en el sueño). Todos son opcionales, pero cada grupo va completo.
+- La API agrega por día del iPhone: suma pasos, une los tramos de sueño que se pisan y toma el último peso y pulso.
+- Los envíos se pueden repetir: cada día se actualiza y no se duplica.
+- Se guarda en `apple_health_daily`, aparte de Garmin. `DELETE /integrations/apple-health` revoca el token y borra los datos.
+- iOS cierra el acceso a Salud a los 10 minutos de bloquear el iPhone, así que el Atajo tiene que ejecutarse con el móvil desbloqueado.
+
+## Reloj: Garmin o Xiaomi
+
+Cada usuario elige la marca en Cuenta › Reloj (`GET/PUT /integrations/watch`). Xiaomi no publica ninguna API para particulares: Mi Fitness
+escribe en Salud de Apple y un Atajo del iPhone lo manda a `POST /integrations/watch/ingest` con un token propio (`nyh_…`, solo se
+guarda su SHA-256). Formato: `steps` con líneas `inicio | valor` y `sleep` con líneas `inicio | fin | fase`, fechas ISO 8601 con desfase.
+Solo llegan pasos y sueño. Reenviar los últimos días es seguro: nunca baja un dato guardado ni toca los días pasados de Garmin.
 
 ## Finanzas: Atajos de iOS y avisos
 
