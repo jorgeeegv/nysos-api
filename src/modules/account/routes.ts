@@ -1,12 +1,10 @@
-import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
 import { z } from 'zod';
 import { and, asc, eq, ne } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../db/client.js';
-import { accessRequests, themePreference, users } from '../../db/schema/index.js';
+import { themePreference, users } from '../../db/schema/index.js';
 import type { AuthCookies } from '../auth/cookies.js';
-import type { AccessControl } from '../access/service.js';
+import { deleteUser, type AccessControl } from '../access/service.js';
 import { AuthError, changePassword, familyOfToken, listSessions, revokeFamily, revokeOtherFamilies, verifyCredentials } from '../auth/service.js';
 
 const Theme = z.enum(themePreference.enumValues);
@@ -128,12 +126,7 @@ export const accountRoutes: FastifyPluginAsyncZod<{ db: Db; access: AccessContro
       } else if (req.body.confirmEmail?.trim().toLowerCase() !== me.email) {
         return reply.code(403).send({ error: 'email_mismatch' });
       }
-      // Los ficheros primero: si fallan, la cuenta sigue y se puede reintentar.
-      if (dataDir) await rm(join(dataDir, 'garmin', me.id), { recursive: true, force: true });
-      await db.transaction(async (tx) => {
-        await tx.delete(accessRequests).where(eq(accessRequests.email, me.email));
-        await tx.delete(users).where(eq(users.id, me.id));
-      });
+      await deleteUser(db, dataDir, me);
       cookies.clearRefresh(reply);
       return reply.code(204).send(null);
     },

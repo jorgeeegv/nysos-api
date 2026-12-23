@@ -49,7 +49,7 @@ export const authRoutes: FastifyPluginAsyncZod<{ db: Db; allowSignup: boolean; c
     '/login',
     {
       config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
-      schema: { tags: ['auth'], body: LoginBody, response: { 200: TokenResponse, 401: z.object({ error: z.string() }), 429: z.object({ error: z.string() }) } },
+      schema: { tags: ['auth'], body: LoginBody, response: { 200: TokenResponse, 401: z.object({ error: z.string() }), 403: z.object({ error: z.string() }), 429: z.object({ error: z.string() }) } },
     },
     async (req, reply) => {
       // Se reserva el intento antes de comprobar y se devuelve si acierta: una ráfaga en paralelo no se cuela.
@@ -58,6 +58,7 @@ export const authRoutes: FastifyPluginAsyncZod<{ db: Db; allowSignup: boolean; c
       try {
         const user = await verifyCredentials(db, req.body.email, req.body.password);
         await loginFailures(req, { refund: true });
+        if (user.blockedAt) return reply.code(403).send({ error: 'blocked' });
         const rt = await issueRefreshToken(db, user.id, { userAgent: req.headers['user-agent'] });
         cookies.setRefresh(reply, rt.token, rt.expiresAt);
         return { accessToken: app.jwt.sign({ sub: user.id }) };

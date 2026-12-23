@@ -19,7 +19,7 @@ import { googleProvider, type OidcProvider } from './modules/auth/google/provide
 import { layoutRoutes } from './modules/layout/routes.js';
 import { accountRoutes } from './modules/account/routes.js';
 import { accessControl } from './modules/access/service.js';
-import { accessRequestRoutes } from './modules/access/routes.js';
+import { accessRequestRoutes, userAdminRoutes } from './modules/access/routes.js';
 import { financeRoutes } from './modules/finance/routes.js';
 import { financeIngestRoutes } from './modules/finance/ingest.js';
 import { goalRoutes } from './modules/goals/routes.js';
@@ -61,7 +61,7 @@ export async function buildServer(env: Env, db: Db, deps: { googleProvider?: Oid
     transform: jsonSchemaTransform,
   });
   if (env.NODE_ENV !== 'production') await app.register(swaggerUi, { routePrefix: '/docs' });
-  await app.register(authPlugin, { secret: env.JWT_SECRET });
+  await app.register(authPlugin, { secret: env.JWT_SECRET, db });
 
   app.get('/health', { schema: { hide: true } }, async () => {
     await db.execute(sql`select 1`);
@@ -90,6 +90,7 @@ export async function buildServer(env: Env, db: Db, deps: { googleProvider?: Oid
   await app.register(accountRoutes, { prefix: '/account', db, access, cookies, dataDir: env.DATA_DIR });
   await app.register(layoutRoutes, { prefix: '/account/layout', db });
   await app.register(accessRequestRoutes, { prefix: '/account/access-requests', db, access });
+  await app.register(userAdminRoutes, { prefix: '/account/users', db, access, dataDir: env.DATA_DIR });
   const notifier = { db, vapid, appOrigin: env.APP_ORIGIN, log: app.log };
   await app.register(financeRoutes, { prefix: '/finance', db, notifier });
   // Fuera del hook de sesión: lo llaman los Atajos de iOS con su propio token.

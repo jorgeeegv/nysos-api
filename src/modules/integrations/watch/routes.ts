@@ -5,6 +5,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../../db/client.js';
 import { dailyHealth, watchSettings } from '../../../db/schema/index.js';
 import { isoDateInTz } from '../../../lib/dates.js';
+import { isActiveUser } from '../../auth/service.js';
 import { parseWatchSamples, type NightSleep } from './parse.js';
 
 const TOKEN_PREFIX = 'nyh_';
@@ -73,7 +74,7 @@ export const watchIngestRoutes: FastifyPluginAsyncZod<{ db: Db; timeZone: string
       const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
       if (!token.startsWith(TOKEN_PREFIX)) return reply.code(401).send({ error: 'Falta el token del reloj (Authorization: Bearer nyh_…).' });
       const [owner] = await db.select().from(watchSettings).where(eq(watchSettings.tokenHash, hashToken(token)));
-      if (!owner) return reply.code(401).send({ error: 'Token del reloj no válido: crea otro en Cultus y pégalo en el Atajo.' });
+      if (!owner || !(await isActiveUser(db, owner.userId))) return reply.code(401).send({ error: 'Token del reloj no válido: crea otro en Cultus y pégalo en el Atajo.' });
       if (owner.brand !== 'xiaomi') return reply.code(409).send({ error: 'En Cultus tienes elegido Garmin. Cambia a Xiaomi en Cuenta › Reloj.' });
 
       const { days, skipped } = parseWatchSamples(req.body);

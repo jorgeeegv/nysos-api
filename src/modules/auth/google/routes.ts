@@ -6,7 +6,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Db } from '../../../db/client.js';
 import { userIdentities, users } from '../../../db/schema/index.js';
 import { decryptSecret, encryptSecret, randomToken, sha256 } from '../../../lib/crypto.js';
-import { familyOfToken, issueRefreshToken } from '../service.js';
+import { familyOfToken, isActiveUser, issueRefreshToken } from '../service.js';
 import type { AuthCookies } from '../cookies.js';
 import type { OidcClaims, OidcProvider } from './provider.js';
 import type { AccessControl } from '../../access/service.js';
@@ -36,7 +36,7 @@ interface Flow {
   exp: number;
 }
 
-export type GoogleError = 'expired' | 'cancelled' | 'google' | 'not_linked' | 'in_use' | 'pending' | 'rejected';
+export type GoogleError = 'expired' | 'cancelled' | 'google' | 'not_linked' | 'in_use' | 'pending' | 'rejected' | 'blocked';
 
 const Err = z.object({ error: z.string() });
 
@@ -78,6 +78,7 @@ export const googleAuthRoutes: FastifyPluginAsyncZod<{
   };
 
   const startSession = async (req: FastifyRequest, reply: FastifyReply, userId: string) => {
+    if (!(await isActiveUser(db, userId))) return fail(reply, 'login', 'blocked');
     const rt = await issueRefreshToken(db, userId, { userAgent: req.headers['user-agent'] });
     cookies.setRefresh(reply, rt.token, rt.expiresAt);
     return reply.redirect(appUrl('/'), 303);

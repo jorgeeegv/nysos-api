@@ -20,6 +20,12 @@ export const REUSE_GRACE_MS = 30_000;
 
 export class AuthError extends Error {}
 
+/** Existe y el administrador no lo ha bloqueado. Lo comprueba toda petición autenticada, con sesión o con token de Atajos. */
+export async function isActiveUser(db: Db, userId: string) {
+  const [user] = await db.select({ blockedAt: users.blockedAt }).from(users).where(eq(users.id, userId));
+  return !!user && !user.blockedAt;
+}
+
 export async function hashPassword(password: string) {
   return argon2.hash(password, { type: argon2.argon2id });
 }
@@ -45,6 +51,8 @@ export async function issueRefreshToken(db: Db, userId: string, opts: { familyId
 export async function rotateRefreshToken(db: Db, token: string, userAgent?: string | null, now: Date = new Date()) {
   const result = await db.transaction(async (tx) => {
     const [row] = await tx.select().from(refreshTokens).where(eq(refreshTokens.tokenHash, sha256(token))).for('update');
+    // Antes que el resto: el dispositivo demuestra que era suyo, así que se le puede decir por qué ya no entra.
+    if (row && !(await isActiveUser(tx as unknown as Db, row.userId))) return { kind: 'blocked' as const };
     if (!row || row.revokedAt || row.expiresAt < now) return { kind: 'invalid' as const };
     if (row.usedAt && now.getTime() - row.usedAt.getTime() > REUSE_GRACE_MS) return { kind: 'reused' as const, familyId: row.familyId };
 
@@ -61,6 +69,7 @@ export async function rotateRefreshToken(db: Db, token: string, userAgent?: stri
       .where(and(eq(refreshTokens.familyId, result.familyId), isNull(refreshTokens.revokedAt)));
     throw new AuthError('refresh_reused');
   }
+  if (result.kind === 'blocked') throw new AuthError('blocked');
   if (result.kind === 'invalid') throw new AuthError('invalid_refresh');
   return result;
 }

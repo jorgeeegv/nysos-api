@@ -207,4 +207,83 @@ describe.skipIf(!url)('alta restringida a OWNER_EMAIL y solicitudes de acceso', 
       expect((await app.inject({ method: 'GET', url: path })).statusCode, path).toBe(401);
     }
   });
+
+  const post = (path: string, headers: { authorization: string }) => app.inject({ method: 'POST', url: path, headers });
+  const usersOf = async () =>
+    (await app.inject({ method: 'GET', url: '/account/users', headers: ownerAuth })).json<{ id: string; email: string; blockedAt: string | null; lastSeenAt: string | null }[]>();
+
+  it('bloquear una solicitud: no puede volver a pedir ni se puede permitir hasta desbloquearla', async () => {
+    const claims = { sub: `teo-${stamp}`, email: `teo.${stamp}@gmail.com`, email_verified: true };
+    await googleLogin('c-teo', claims);
+    const [teo] = await db.select().from(accessRequests).where(eq(accessRequests.key, `google:${claims.sub}`));
+    const base = `/account/access-requests/${teo!.id}`;
+    expect((await post(`${base}/reject`, ownerAuth)).statusCode).toBe(204);
+    expect((await post(`${base}/block`, ownerAuth)).statusCode).toBe(204);
+    expect((await googleLogin('c-teo-2', claims)).headers.location).toBe('https://nysos.test/?auth_error=google_blocked');
+    expect((await post(`${base}/approve`, ownerAuth)).statusCode).toBe(404);
+    expect((await post(`${base}/unblock`, ownerAuth)).statusCode).toBe(204);
+    expect((await post(`${base}/approve`, ownerAuth)).statusCode).toBe(204);
+    expect((await googleLogin('c-teo-3', claims)).headers.location).toBe('https://nysos.test/');
+  });
+
+  it('bloquear un usuario corta al momento sesión, renovación, Google, contraseña y Atajos; desbloquear lo devuelve', async () => {
+    const claims = { sub: `teo-${stamp}`, email: `teo.${stamp}@gmail.com`, email_verified: true };
+    const session = await googleLogin('c-teo-4', claims);
+    const auth = await bearer(session);
+    // La cookie que queda en el dispositivo tras renovar.
+    const rt = (await googleLogin('c-teo-5', claims)).cookies.find((c) => c.name === 'nysos_rt')!.value;
+    const { token } = (await app.inject({ method: 'POST', url: '/finance/ingest-token', headers: auth, payload: {} })).json<{ token: string }>();
+    const ingest = () => app.inject({ method: 'POST', url: '/finance/ingest', headers: headers({ authorization: `Bearer ${token}` }), payload: { amount: '1,00 €', merchant: 'Prueba' } });
+    expect(token).toBeTruthy();
+    const withToken = (await ingest()).statusCode;
+    expect(withToken).not.toBe(401);
+
+    const teo = (await usersOf()).find((u) => u.email === claims.email)!;
+    expect(teo).toMatchObject({ blockedAt: null });
+    expect(teo.lastSeenAt).not.toBeNull();
+    await db.update(users).set({ passwordHash: await hashPassword('contraseña-de-teo') }).where(eq(users.id, teo.id));
+    const login = () => app.inject({ method: 'POST', url: '/auth/login', headers: headers(), payload: { email: claims.email, password: 'contraseña-de-teo' } });
+
+    expect((await post(`/account/users/${teo.id}/block`, ownerAuth)).statusCode).toBe(204);
+    expect((await app.inject({ method: 'GET', url: '/account/', headers: auth })).statusCode).toBe(401);
+    const refresh = await app.inject({ method: 'POST', url: '/auth/refresh', cookies: { nysos_rt: rt } });
+    expect([refresh.statusCode, refresh.json()]).toEqual([401, { error: 'blocked' }]);
+    expect((await googleLogin('c-teo-6', claims)).headers.location).toBe('https://nysos.test/?auth_error=google_blocked');
+    expect((await login()).statusCode).toBe(403);
+    expect((await ingest()).statusCode).toBe(401);
+    expect((await usersOf()).find((u) => u.id === teo.id)!.blockedAt).not.toBeNull();
+
+    expect((await post(`/account/users/${teo.id}/unblock`, ownerAuth)).statusCode).toBe(204);
+    expect((await login()).statusCode).toBe(200);
+    expect((await ingest()).statusCode).toBe(withToken);
+  });
+
+  it('eliminar un usuario borra su cuenta; si estaba bloqueado, sigue bloqueado', async () => {
+    const claims = { sub: `teo-${stamp}`, email: `teo.${stamp}@gmail.com`, email_verified: true };
+    const remove = (id: string, auth = ownerAuth) => app.inject({ method: 'DELETE', url: `/account/users/${id}`, headers: auth });
+    const teo = (await usersOf()).find((u) => u.email === claims.email)!;
+    expect((await remove(teo.id)).statusCode).toBe(204);
+    expect((await remove(teo.id)).statusCode).toBe(404);
+    // Sin bloqueo puede volver a pedir acceso.
+    expect((await googleLogin('c-teo-7', claims)).headers.location).toContain('google_pending');
+
+    const [req] = await db.select().from(accessRequests).where(eq(accessRequests.key, `google:${claims.sub}`));
+    await post(`/account/access-requests/${req!.id}/approve`, ownerAuth);
+    const again = (await usersOf()).find((u) => u.email === claims.email)!;
+    await post(`/account/users/${again.id}/block`, ownerAuth);
+    expect((await remove(again.id)).statusCode).toBe(204);
+    expect((await googleLogin('c-teo-8', claims)).headers.location).toContain('google_blocked');
+  });
+
+  it('solo el administrador gestiona usuarios, y no puede bloquearse ni eliminarse', async () => {
+    const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.email, owner));
+    expect((await usersOf()).some((u) => u.email === owner)).toBe(false);
+    expect((await post(`/account/users/${admin!.id}/block`, ownerAuth)).statusCode).toBe(409);
+    expect((await app.inject({ method: 'DELETE', url: `/account/users/${admin!.id}`, headers: ownerAuth })).statusCode).toBe(409);
+    const login = await app.inject({ method: 'POST', url: '/auth/login', headers: headers(), payload: { email: `ana@${domain}`, password: 'contraseña-de-ana' } });
+    const ana = { authorization: `Bearer ${login.json<{ accessToken: string }>().accessToken}` };
+    expect((await app.inject({ method: 'GET', url: '/account/users', headers: ana })).statusCode).toBe(403);
+    expect((await post(`/account/users/${admin!.id}/block`, ana)).statusCode).toBe(403);
+    expect((await app.inject({ method: 'DELETE', url: `/account/users/${admin!.id}`, headers: ana })).statusCode).toBe(403);
+  });
 });

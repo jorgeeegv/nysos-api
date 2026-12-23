@@ -1,6 +1,8 @@
-import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { and, asc, count, desc, eq, inArray, isNull, max, ne } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { accessRequests, userIdentities, users } from '../../db/schema/index.js';
+import { accessRequests, pushSubscriptions, refreshTokens, userIdentities, users } from '../../db/schema/index.js';
 import { pushToUser, type Vapid } from '../reminders/push.js';
 
 /** Tope de solicitudes pendientes: evita que alguien llene la tabla (o el móvil de avisos) con altas falsas. */
@@ -18,7 +20,8 @@ type Log = { info: (o: object, m?: string) => void; warn: (o: object, m?: string
 export type AccessRequestInput = { email: string; subject: string; userAgent?: string | null };
 const viaGoogle = eq(accessRequests.method, 'google');
 
-export type AccessOutcome = 'pending' | 'rejected';
+export type AccessOutcome = 'pending' | 'rejected' | 'blocked';
+export type AccessStatus = (typeof accessRequests.status.enumValues)[number];
 
 /**
  * Control de altas. Con OWNER_EMAIL solo ese email crea usuario por sí mismo; el resto pide acceso y el
@@ -83,7 +86,7 @@ export function accessControl(db: Db, opts: { ownerEmail?: string; vapid: Vapid 
       const userAgent = input.userAgent?.slice(0, 512) ?? null;
 
       const [existing] = await db.select().from(accessRequests).where(eq(accessRequests.key, key));
-      if (existing?.status === 'rejected') return 'rejected';
+      if (existing?.status === 'rejected' || existing?.status === 'blocked') return existing.status;
       if (existing) {
         // Pendiente (o aprobada cuyo usuario se borró después): vuelve a pendiente con los datos del último intento.
         await db
@@ -112,7 +115,7 @@ export function accessControl(db: Db, opts: { ownerEmail?: string; vapid: Vapid 
 }
 
 /** Las pendientes primero (orden del enum): el límite nunca las deja fuera. */
-export async function listAccessRequests(db: Db, statuses: ('pending' | 'approved' | 'rejected')[]) {
+export async function listAccessRequests(db: Db, statuses: AccessStatus[]) {
   return db
     .select({
       id: accessRequests.id,
@@ -175,11 +178,71 @@ async function approveInTransaction(db: Db, id: string) {
   });
 }
 
-export async function rejectAccessRequest(db: Db, id: string): Promise<DecisionError | null> {
+/** Cambia el estado de una solicitud si está en uno de los de partida. */
+async function moveAccessRequest(db: Db, id: string, from: AccessStatus[], to: AccessStatus): Promise<DecisionError | null> {
   const rows = await db
     .update(accessRequests)
-    .set({ status: 'rejected', decidedAt: new Date(), passwordHash: null })
-    .where(and(eq(accessRequests.id, id), eq(accessRequests.status, 'pending')))
+    .set({ status: to, decidedAt: to === 'pending' ? null : new Date(), passwordHash: null })
+    .where(and(eq(accessRequests.id, id), viaGoogle, inArray(accessRequests.status, from)))
     .returning({ id: accessRequests.id });
   return rows.length > 0 ? null : 'not_found';
+}
+
+export const rejectAccessRequest = (db: Db, id: string) => moveAccessRequest(db, id, ['pending'], 'rejected');
+/** Bloqueada no se puede aprobar: antes hay que desbloquearla, y vuelve a quedar pendiente. */
+export const blockAccessRequest = (db: Db, id: string) => moveAccessRequest(db, id, ['pending', 'rejected'], 'blocked');
+export const unblockAccessRequest = (db: Db, id: string) => moveAccessRequest(db, id, ['blocked'], 'pending');
+
+/** Usuarios con cuenta, sin el administrador. `lastSeenAt` es la última renovación de sesión en cualquier dispositivo. */
+export async function listUsers(db: Db, ownerEmail: string) {
+  return db
+    .select({
+      id: users.id,
+      email: users.email,
+      displayName: users.displayName,
+      createdAt: users.createdAt,
+      blockedAt: users.blockedAt,
+      lastSeenAt: max(refreshTokens.createdAt),
+    })
+    .from(users)
+    .leftJoin(refreshTokens, eq(refreshTokens.userId, users.id))
+    .where(ne(users.email, ownerEmail))
+    .groupBy(users.id)
+    .orderBy(asc(users.email));
+}
+
+/** Bloquea: cierra sus sesiones y deja de recibir avisos. Sus datos se conservan por si se le desbloquea. */
+export async function blockUser(db: Db, id: string) {
+  return db.transaction(async (tx) => {
+    const rows = await tx.update(users).set({ blockedAt: new Date() }).where(and(eq(users.id, id), isNull(users.blockedAt))).returning({ id: users.id });
+    if (rows.length === 0) return;
+    await tx.update(refreshTokens).set({ revokedAt: new Date() }).where(and(eq(refreshTokens.userId, id), isNull(refreshTokens.revokedAt)));
+    await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, id));
+  });
+}
+
+export async function unblockUser(db: Db, id: string) {
+  await db.update(users).set({ blockedAt: null }).where(eq(users.id, id));
+}
+
+/**
+ * Borra un usuario y todos sus datos (cascada desde users). Puede volver a pedir acceso, salvo que estuviera bloqueado:
+ * entonces su cuenta de Google queda como solicitud bloqueada, para que eliminarlo no le levante el bloqueo.
+ */
+export async function deleteUser(db: Db, dataDir: string | undefined, user: { id: string; email: string }) {
+  // Los ficheros primero: si fallan, la cuenta sigue y se puede reintentar.
+  if (dataDir) await rm(join(dataDir, 'garmin', user.id), { recursive: true, force: true });
+  await db.transaction(async (tx) => {
+    const [row] = await tx.select({ blockedAt: users.blockedAt }).from(users).where(eq(users.id, user.id)).for('update');
+    const identities = await tx.select({ subject: userIdentities.subject, email: userIdentities.email }).from(userIdentities).where(eq(userIdentities.userId, user.id));
+    const keys = identities.map((i) => `google:${i.subject}`);
+    await tx.delete(accessRequests).where(and(eq(accessRequests.email, user.email), ne(accessRequests.status, 'blocked')));
+    if (keys.length > 0) await tx.delete(accessRequests).where(inArray(accessRequests.key, keys));
+    if (row?.blockedAt && identities.length > 0) {
+      await tx
+        .insert(accessRequests)
+        .values(identities.map((i) => ({ key: `google:${i.subject}`, method: 'google' as const, email: i.email ?? user.email, subject: i.subject, status: 'blocked' as const, decidedAt: row.blockedAt })));
+    }
+    await tx.delete(users).where(eq(users.id, user.id));
+  });
 }
