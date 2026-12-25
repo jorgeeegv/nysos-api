@@ -1,12 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../../db/client.js';
-import { dailyHealth, watchSettings } from '../../../db/schema/index.js';
+import { activities, dailyHealth, watchSettings } from '../../../db/schema/index.js';
 import { isoDateInTz } from '../../../lib/dates.js';
 import { isActiveUser } from '../../auth/service.js';
-import { parseWatchSamples, type NightSleep } from './parse.js';
+import { sportOf } from '../activities/index.js';
+import { parseWatchSamples, parseWatchWorkouts, type NightSleep } from './parse.js';
 
 const TOKEN_PREFIX = 'nyh_';
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -57,7 +58,7 @@ export const watchRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db }
 
 const Samples = z.string().max(500_000).optional();
 
-/** Recibe del Atajo los pasos y el sueño que Mi Fitness escribe en Salud de Apple. */
+/** Recibe del Atajo los pasos, el sueño y los entrenos que Mi Fitness escribe en Salud de Apple. */
 export const watchIngestRoutes: FastifyPluginAsyncZod<{ db: Db; timeZone: string }> = async (app, { db, timeZone }) => {
   app.post(
     '/ingest',
@@ -65,8 +66,8 @@ export const watchIngestRoutes: FastifyPluginAsyncZod<{ db: Db; timeZone: string
       config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
       schema: {
         tags: ['integrations'],
-        body: z.object({ steps: Samples, sleep: Samples }),
-        response: { 200: z.object({ days: z.number(), skipped: z.number() }), 401: ErrorBody, 409: ErrorBody, 422: ErrorBody },
+        body: z.object({ steps: Samples, sleep: Samples, workouts: Samples }),
+        response: { 200: z.object({ days: z.number(), workouts: z.number(), skipped: z.number() }), 401: ErrorBody, 409: ErrorBody, 422: ErrorBody },
       },
     },
     async (req, reply) => {
@@ -77,8 +78,10 @@ export const watchIngestRoutes: FastifyPluginAsyncZod<{ db: Db; timeZone: string
       if (!owner || !(await isActiveUser(db, owner.userId))) return reply.code(401).send({ error: 'Token del reloj no válido: crea otro en Cultus y pégalo en el Atajo.' });
       if (owner.brand !== 'xiaomi') return reply.code(409).send({ error: 'En Cultus tienes elegido Garmin. Cambia a Xiaomi en Cuenta › Reloj.' });
 
-      const { days, skipped } = parseWatchSamples(req.body);
-      if (days.size === 0)
+      const { days, skipped: badSamples } = parseWatchSamples(req.body);
+      const { workouts, skipped: badWorkouts } = parseWatchWorkouts(req.body.workouts);
+      const skipped = badSamples + badWorkouts;
+      if (days.size === 0 && workouts.length === 0)
         return reply.code(422).send({ error: skipped ? 'No se han podido leer las fechas: ponlas en formato ISO 8601 con hora.' : 'No han llegado muestras: revisa que Mi Fitness escriba en Salud.' });
 
       const { userId } = owner;
@@ -120,9 +123,22 @@ export const watchIngestRoutes: FastifyPluginAsyncZod<{ db: Db; timeZone: string
           };
           await tx.insert(dailyHealth).values({ userId, day, ...values }).onConflictDoUpdate({ target: [dailyHealth.userId, dailyHealth.day], set: values });
         }
+        for (const w of workouts) {
+          // Salud no da un id por el Atajo: el inicio y el deporte identifican el entreno, y reenviarlo lo actualiza.
+          const externalId = `${Math.floor(w.startedAt.getTime() / 60_000)}:${sportOf('xiaomi', w.type)}`;
+          const values = { ...w, raw: { source: 'xiaomi' } };
+          await tx
+            .insert(activities)
+            .values({ userId, source: 'xiaomi', externalId, ...values })
+            .onConflictDoUpdate({
+              target: [activities.userId, activities.source, activities.externalId],
+              // Si esta vez llega sin distancia o calorías, se conservan las que había.
+              set: { ...values, distanceM: w.distanceM ?? sql`${activities.distanceM}`, calories: w.calories ?? sql`${activities.calories}` },
+            });
+        }
         await tx.update(watchSettings).set({ lastReceivedAt: new Date() }).where(eq(watchSettings.userId, userId));
       });
-      return { days: days.size, skipped };
+      return { days: days.size, workouts: workouts.length, skipped };
     },
   );
 };

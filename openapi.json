@@ -5785,6 +5785,10 @@
                   "sleep": {
                     "type": "string",
                     "maxLength": 500000
+                  },
+                  "workouts": {
+                    "type": "string",
+                    "maxLength": 500000
                   }
                 }
               }
@@ -5802,12 +5806,16 @@
                     "days": {
                       "type": "number"
                     },
+                    "workouts": {
+                      "type": "number"
+                    },
                     "skipped": {
                       "type": "number"
                     }
                   },
                   "required": [
                     "days",
+                    "workouts",
                     "skipped"
                   ],
                   "additionalProperties": false
@@ -6849,6 +6857,31 @@
                         "format": "uuid",
                         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                       },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "garmin",
+                          "xiaomi"
+                        ]
+                      },
+                      "sport": {
+                        "type": "string",
+                        "enum": [
+                          "strength",
+                          "running",
+                          "swimming",
+                          "cycling",
+                          "walking",
+                          "hiking",
+                          "rowing",
+                          "elliptical",
+                          "cardio",
+                          "mobility",
+                          "racket",
+                          "team",
+                          "other"
+                        ]
+                      },
                       "type": {
                         "type": "string"
                       },
@@ -6893,10 +6926,83 @@
                           "number",
                           "null"
                         ]
+                      },
+                      "metrics": {
+                        "type": "object",
+                        "properties": {
+                          "movingSeconds": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "avgSpeedMs": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "cadence": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "powerW": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "swolf": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "poolLengthM": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "sets": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "reps": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "trainingEffect": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "movingSeconds",
+                          "avgSpeedMs",
+                          "cadence",
+                          "powerW",
+                          "swolf",
+                          "poolLengthM",
+                          "sets",
+                          "reps",
+                          "trainingEffect"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
                       "id",
+                      "source",
+                      "sport",
                       "type",
                       "name",
                       "startedAt",
@@ -6905,7 +7011,8 @@
                       "avgHr",
                       "maxHr",
                       "elevationGainM",
-                      "calories"
+                      "calories",
+                      "metrics"
                     ],
                     "additionalProperties": false
                   }
