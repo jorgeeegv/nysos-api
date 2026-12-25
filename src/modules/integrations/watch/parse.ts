@@ -45,8 +45,64 @@ function parseDate(text: string | undefined) {
 function parseCount(text: string | undefined): number | null {
   const m = /\d[\d.,]*/.exec(text ?? '');
   if (!m) return null;
-  const n = Number(/^\d{1,3}([.,]\d{3})+$/.test(m[0]) ? m[0].replace(/[.,]/g, '') : m[0].replace(',', '.'));
+  let s = m[0];
+  if (/^\d{1,3}([.,]\d{3})+$/.test(s)) s = s.replace(/[.,]/g, '');
+  else {
+    // Con los dos separadores («1.234,5» o «1,234.5»), el último es el decimal.
+    const last = Math.max(s.lastIndexOf('.'), s.lastIndexOf(','));
+    if (last >= 0) s = `${s.slice(0, last).replace(/[.,]/g, '')}.${s.slice(last + 1)}`;
+  }
+  const n = Number(s);
   return Number.isFinite(n) ? n : null;
+}
+
+export interface WatchWorkout {
+  /** Nombre del deporte tal y como lo da Salud, en el idioma del iPhone. */
+  type: string;
+  startedAt: Date;
+  durationS: number;
+  distanceM: number | null;
+  calories: number | null;
+}
+
+/** «5,2 km», «1.500 m», «3.1 mi» o un número suelto: hasta 100 se entiende como kilómetros; desde ahí, metros. */
+function parseDistance(text: string | undefined): number | null {
+  const m = /^([\d.,]+)\s*(km|mi|yd|m)?\b/i.exec(text ?? '');
+  if (!m) return null;
+  const unit = m[2]?.toLowerCase();
+  // En metros el punto o la coma con tres cifras son millares; en km y millas, decimales («5,234 km»).
+  const n = unit === 'km' || unit === 'mi' ? Number(m[1]!.replace(',', '.')) : parseCount(m[1]);
+  if (n === null || !Number.isFinite(n) || n <= 0) return null;
+  const metres = n * (unit ? { km: 1000, mi: 1609.344, yd: 0.9144, m: 1 }[unit]! : n < 100 ? 1000 : 1);
+  return metres <= MAX_DISTANCE_M ? Math.round(metres) : null;
+}
+
+/** «312 kcal» o «1.305 kJ». */
+function parseEnergy(text: string | undefined): number | null {
+  const n = parseCount(text);
+  if (n === null || n <= 0) return null;
+  const kcal = Math.round(/kj/i.test(text!) ? n / 4.184 : n);
+  return kcal <= MAX_KCAL ? kcal : null;
+}
+
+const MAX_WORKOUT_MS = 24 * 3600_000;
+const MAX_DISTANCE_M = 1_000_000;
+const MAX_KCAL = 20_000;
+
+/** Entrenos: «inicio | fin | deporte | distancia | energía». Las dos últimas pueden faltar (fuerza, yoga…). */
+export function parseWatchWorkouts(text: string | undefined): { workouts: WatchWorkout[]; skipped: number } {
+  const workouts: WatchWorkout[] = [];
+  let skipped = 0;
+  for (const [a, b, type, distance, energy] of lines(text)) {
+    const start = parseDate(a);
+    const end = parseDate(b);
+    if (!start || !end || !type || end.at <= start.at || end.at - start.at > MAX_WORKOUT_MS) {
+      skipped++;
+      continue;
+    }
+    workouts.push({ type: type.slice(0, 80), startedAt: new Date(start.at), durationS: Math.round((end.at - start.at) / 1000), distanceM: parseDistance(distance), calories: parseEnergy(energy) });
+  }
+  return { workouts, skipped };
 }
 
 /** null = «en la cama»: no es sueño. Una fase desconocida cuenta como sueño ligero. */

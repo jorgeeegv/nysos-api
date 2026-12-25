@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Db } from '../../db/client.js';
 import { activities, dailyHealth } from '../../db/schema/index.js';
+import { ACTIVITY_SOURCES, SPORTS, describeActivity, type ActivitySource } from '../integrations/activities/index.js';
 import { clock, mapSleepDetail, sleepDto } from './sleep-detail.js';
 
 const Range = z.object({ from: z.iso.date(), to: z.iso.date() }).refine((r) => r.from <= r.to, { message: 'from must be <= to' });
@@ -103,6 +104,9 @@ const SleepDetail = z.object({
 
 const Activity = z.object({
   id: z.uuid(),
+  source: z.enum(ACTIVITY_SOURCES),
+  /** Deporte común a todos los relojes; `type` es el nombre original de cada uno. */
+  sport: z.enum(SPORTS),
   type: z.string(),
   name: z.string().nullable(),
   startedAt: z.string(),
@@ -112,6 +116,18 @@ const Activity = z.object({
   maxHr: z.number().nullable(),
   elevationGainM: z.number().nullable(),
   calories: z.number().nullable(),
+  /** Métricas propias del deporte (unidades del SI). null = no aplica o el reloj no la da. */
+  metrics: z.object({
+    movingSeconds: N,
+    avgSpeedMs: N,
+    cadence: N,
+    powerW: N,
+    swolf: N,
+    poolLengthM: N,
+    sets: N,
+    reps: N,
+    trainingEffect: N,
+  }),
 });
 
 export const trainingRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db }) => {
@@ -160,10 +176,13 @@ export const trainingRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { d
   app.get('/activities', { schema: { tags: ['training'], querystring: Range, response: { 200: z.array(Activity) } } }, async (req) => {
     const { from, to } = req.query;
     const rows = await db
-      .select({ id: activities.id, type: activities.type, name: activities.name, startedAt: activities.startedAt, durationS: activities.durationS, distanceM: activities.distanceM, avgHr: activities.avgHr, maxHr: activities.maxHr, elevationGainM: activities.elevationGainM, calories: activities.calories })
+      .select({ id: activities.id, source: activities.source, raw: activities.raw, type: activities.type, name: activities.name, startedAt: activities.startedAt, durationS: activities.durationS, distanceM: activities.distanceM, avgHr: activities.avgHr, maxHr: activities.maxHr, elevationGainM: activities.elevationGainM, calories: activities.calories })
       .from(activities)
       .where(and(eq(activities.userId, req.user.sub), gte(activities.startedAt, new Date(`${from}T00:00:00Z`)), lte(activities.startedAt, new Date(`${to}T23:59:59Z`))))
       .orderBy(desc(activities.startedAt));
-    return rows.map((r) => ({ ...r, startedAt: r.startedAt.toISOString() }));
+    return rows.map(({ raw, ...r }) => {
+      const source = r.source as ActivitySource;
+      return { ...r, source, ...describeActivity(source, { ...r, raw }), startedAt: r.startedAt.toISOString() };
+    });
   });
 };

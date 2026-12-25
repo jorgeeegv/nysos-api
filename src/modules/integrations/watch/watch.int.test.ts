@@ -89,13 +89,27 @@ describe.skipIf(!url)('reloj: Garmin o Xiaomi', () => {
     expect(night).toMatchObject({ score: null, durationSeconds: 7 * 3600, windowMinutes: 420 });
   });
 
+  it('guarda los entrenos con su deporte y reenviarlos no los duplica ni pierde la distancia', async () => {
+    const line = `${yesterday}T18:00:00+01:00 | ${yesterday}T18:50:00+01:00`;
+    const res = await ingest({ workouts: `${line} | Natación | 1.500 m | 400 kcal\n${yesterday}T07:00:00+01:00 | ${yesterday}T08:00:00+01:00 | Entrenamiento de fuerza tradicional` });
+    expect(res.json()).toEqual({ days: 0, workouts: 2, skipped: 0 });
+    await ingest({ workouts: `${line} | Natación` });
+
+    const list = (await app.inject({ url: `/training/activities?from=${yesterday}&to=${today}`, headers })).json();
+    expect(list).toHaveLength(2);
+    expect(list[0]).toMatchObject({ source: 'xiaomi', sport: 'swimming', type: 'Natación', durationS: 3000, distanceM: 1500, calories: 400, metrics: { avgSpeedMs: 0.5 } });
+    expect(list[1]).toMatchObject({ sport: 'strength', distanceM: null });
+  });
+
   it('al volver a Garmin el Atajo deja de escribir y se conservan los días del Xiaomi', async () => {
     await app.inject({ method: 'PUT', url: '/integrations/watch', headers, payload: { brand: 'garmin' } });
     expect((await ingest({ steps: `${today}T09:00:00+01:00 | 9999` })).statusCode).toBe(409);
     const [integration] = await db.select().from(integrations).where(eq(integrations.userId, userId));
-    const fake = { userSummary: async () => ({ totalSteps: 1 }), dailySleep: async () => null, dailyHrv: async () => null, searchActivities: async () => [] } as unknown as GarminPersonalClient;
+    const fake = { userSummary: async () => ({ totalSteps: 1 }), dailySleep: async () => null, dailyHrv: async () => null, searchActivities: async () => [{ activityId: 77, activityType: { typeKey: 'lap_swimming' }, startTimeGMT: `${today} 06:00:00`, duration: 1800, distance: 1000, averageSwolf: 40 }] } as unknown as GarminPersonalClient;
     await syncIntegration({ db, encryptionKey: KEY, timeZone: 'Europe/Madrid', log: { info: () => {}, warn: () => {} }, clientFactory: () => fake }, integration!, { backfillDays: 2 });
     expect((await row(yesterday))!.steps).toBe(5000);
     expect((await row(today))!.steps).toBe(1);
+    const [latest] = (await app.inject({ url: `/training/activities?from=${today}&to=${today}`, headers })).json();
+    expect(latest).toMatchObject({ source: 'garmin', sport: 'swimming', distanceM: 1000, metrics: { swolf: 40 } });
   });
 });
