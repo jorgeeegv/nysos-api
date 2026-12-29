@@ -99,14 +99,18 @@ jobs:
         env:
           DOKPLOY_URL: ${{ steps.doppler_oidc.outputs.DOKPLOY_URL || steps.doppler_token.outputs.DOKPLOY_URL }}
           DOKPLOY_API_KEY: ${{ steps.doppler_oidc.outputs.DOKPLOY_API_KEY || steps.doppler_token.outputs.DOKPLOY_API_KEY }}
-          DOKPLOY_COMPOSE_ID: ${{ steps.doppler_oidc.outputs.DOKPLOY_COMPOSE_ID || steps.doppler_token.outputs.DOKPLOY_COMPOSE_ID }}
+          DOKPLOY_COMPOSE_IDS: ${{ steps.doppler_oidc.outputs.DOKPLOY_COMPOSE_IDS || steps.doppler_token.outputs.DOKPLOY_COMPOSE_IDS }}
         run: |
           if [[ -z $DOKPLOY_URL ]]; then echo "Sin DOKPLOY_URL: se despliega por SSH."; exit 0; fi
           echo "used=true" >> "$GITHUB_OUTPUT"
-          # Dokploy encola el despliegue: este paso en verde significa «aceptado»; el resultado se ve en su panel.
-          jq -n --arg id "$DOKPLOY_COMPOSE_ID" --arg t "$GITHUB_REPOSITORY@${GITHUB_SHA::7}" '{composeId: $id, title: $t}' |
-            curl -fsS --retry 3 --max-time 30 -X POST "${DOKPLOY_URL%/}/api/compose.deploy" \
-              -H "x-api-key: $DOKPLOY_API_KEY" -H 'content-type: application/json' --data-binary @- >/dev/null
+          [[ -n $DOKPLOY_COMPOSE_IDS ]] || { echo "Falta DOKPLOY_COMPOSE_IDS en Doppler ci" >&2; exit 1; }
+          # Todos los servicios a la vez, en orden: base de datos, backend, frontend. Los que no cambian no se reinician.
+          # Dokploy los encola: este paso en verde significa «aceptado»; el resultado se ve en su panel.
+          for id in $DOKPLOY_COMPOSE_IDS; do
+            jq -n --arg id "$id" --arg t "$GITHUB_REPOSITORY@${GITHUB_SHA::7}" '{composeId: $id, title: $t}' |
+              curl -fsS --retry 3 --max-time 30 -X POST "${DOKPLOY_URL%/}/api/compose.deploy" \
+                -H "x-api-key: $DOKPLOY_API_KEY" -H 'content-type: application/json' --data-binary @- >/dev/null
+          done
           echo "Despliegue encolado en Dokploy."
       - name: Desplegar en el VPS por SSH
         if: steps.dokploy.outputs.used != 'true'
